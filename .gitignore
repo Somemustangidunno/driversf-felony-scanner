@@ -1,0 +1,7 @@
+# the player's own settings, logs and environment
+config.json
+scanner.log
+*.log
+!samples/*.log
+.venv/
+__pycache__/

@@ -1,0 +1,70 @@
+# dsf-scanner
+
+Police-scanner radio chatter and pursuit music for **Driver: San Francisco**, played by a small program that reads the
+game's `Driver.log`. It runs next to the game and mixes over its sound; it changes nothing in the game itself.
+
+- **Chatter**: dispatch, patrol units and commanders talk on the radio about what happens in your pursuit: a pursuit
+  starting, the felony level going up, a unit damaged or wrecked, roadblocks, a cop close to you or losing you, you
+  being busted or wrecked or escaping. It follows the structure of the Unit Vehicles addon's radio (key-up chirp, static
+  or an emergency tone before some lines, follow-up chains such as *damaged check-in then the damaged unit's reply*, the
+  level-5 federal takeover with its arguing and reassurance), and adds free-roam dispatch talk.
+- **Music**: intro, shuffled heat songs, a transition on a felony level change, cooldown (high while the cops are
+  losing you, low after), busted and escaped, from a Unit Vehicles music theme. The music ducks while a line is spoken,
+  and songs follow each other without a pause.
+
+## What you need
+
+- Windows, Python 3.10 or newer, and `pip install -r requirements.txt` (pygame).
+- Driver: San Francisco 1.04 with a mod that writes the event lines (below).
+- **The audio**: the radio lines (`chatter2/<voice profile>/<action>/*.mp3`) and the pursuit songs
+  (`uvpursuitmusic/<theme>/{intro,heat,transition,cooldown/{high,low},busted,escaped}/default`) of the Unit
+  Vehicles addon for Garry's Mod. They are **not included** and are not ours to share: point the config at your own
+  copy.
+
+## Set up
+
+1. Copy `config.example.json` to `config.json` and set `log` (the game's `Driver.log`), `chatter_root` and
+   `music_root`.
+2. Start `run.cmd` (or `python scanner.py`) before or after the game. Turn the game's own radio music off.
+3. Without a mod that prints the extra lines, the scanner still reacts to the lines the game itself prints (felony
+   level changes, cops joining, takedowns, busted, wrecked, escaped); the rest, below, needs them.
+
+Test without the game or any sound: `python scanner.py --dry-run --replay samples/pursuit-sim.log --speed 8`.
+Every event and every clip it plays goes to `scanner.log`.
+
+## Settings (`config.json`)
+
+| Key | |
+|---|---|
+| `chatter`, `music` | switch either off |
+| `chatter_volume`, `music_volume`, `duck_volume` | 0 to 1; the music's volume while a line is spoken |
+| `theme`, `theme_blacklist` | a theme folder name, or `random`; folders never chosen |
+| `pursuit_chatter_seconds` | time between the unprompted lines of a pursuit (lower: they talk more) |
+| `ambient_cooldown_scale` | how soon the same kind of line may come back (1: the defaults, lower: sooner) |
+| `idle_chatter_seconds`, `dispatch_idle_seconds` | free roam (only while you drive in the world) |
+| `garage_patterns` | regular expressions of a log line that means "entered a garage" (plays the escaped song); none known yet |
+
+## The log lines it reads
+
+From the game: `Presence set to Trying To Lose The Cops` (pursuit start), `GETAWAY CONSIDERED RESISTING ARREST` (the
+intro), `getawaysettings changed to HeatN`, `Chaser joined: model N`, `MODEL ID: N TAKING DOWN`, `... FOLLOWING AT LOW
+HP`, `FELONY ROADBLOCK SPAWNED`, `HEAT TABLE SEARCHING SET TO TRUE/FALSE`, `SHOW ESCAPED PROMPT`, `SAVE GAME called ...
+got busted / got wrecked`, `Pursuit census (over)`, `GAMESTATE>Game Started`.
+
+From a mod (the SFPD edition's felony patches, `game-mods/felony-rework` in
+[driversf-forza-sfpd](https://github.com/)): `[Scanner] alive` every 5 s while you drive in the world (free-roam
+chatter waits for it, which also keeps it quiet in menus and while paused), `[Scanner] state heat=.. speed=..
+damage=.. chasers=.. nearest=.. heading=..` every 1.5 s of a pursuit (impacts, stops, cops close or far), and
+`[Scanner] cop_wrecked model=N`.
+
+## Notes
+
+- Each chasing car keeps one voice for the pursuit; lines too old to matter are dropped; no clip repeats until about
+  sixty others have played; an ending pursuit cancels what was queued for it.
+- No helicopter lines and no vehicle-description lines (the recordings cover too few cars).
+- Not done: lines for cop-mission pursuits (you as the cop), a garage-entry signal, a compass for the "heading north" lines.
+
+## Licence and credits
+
+MIT (see `LICENSE`). The chatter structure is modelled on the Unit Vehicles addon's radio behaviour (reimplemented, no
+code copied); its recordings are its authors'.

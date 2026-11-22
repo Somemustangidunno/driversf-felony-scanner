@@ -1,0 +1,825 @@
+[Lua] [Scanner] alive
+[Lua] Presence set to Trying To Lose The Cops
+[Lua] Chaser joined: model 271, emergency type 2
+[Lua] GETAWAY CONSIDERED RESISTING ARREST
+[Lua] getawaysettings changed to Heat1
+[Lua] [Scanner] state heat=1 speed=28.4 damage=0.00 chasers=3 nearest=15 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] alive
+[Lua] [Scanner] state heat=1 speed=31.4 damage=0.00 chasers=3 nearest=90 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=1 speed=44.0 damage=0.00 chasers=3 nearest=90 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=1 speed=41.3 damage=0.00 chasers=3 nearest=30 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=1 speed=27.3 damage=0.00 chasers=3 nearest=15 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=1 speed=47.3 damage=0.00 chasers=3 nearest=90 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] alive
+[Lua] [Scanner] state heat=1 speed=35.8 damage=0.00 chasers=3 nearest=15 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=1 speed=42.4 damage=0.00 chasers=3 nearest=60 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=1 speed=43.0 damage=0.00 chasers=3 nearest=30 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=1 speed=39.8 damage=0.00 chasers=3 nearest=15 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=1 speed=47.5 damage=0.00 chasers=3 nearest=15 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] alive
+[Lua] [Scanner] state heat=1 speed=25.6 damage=0.00 chasers=3 nearest=180 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=1 speed=25.2 damage=0.00 chasers=3 nearest=90 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=1 speed=42.2 damage=0.00 chasers=3 nearest=90 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=1 speed=43.1 damage=0.00 chasers=3 nearest=180 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=1 speed=30.5 damage=0.00 chasers=3 nearest=90 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] alive
+[Lua] [Scanner] state heat=1 speed=48.5 damage=0.00 chasers=3 nearest=180 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=1 speed=30.8 damage=0.00 chasers=3 nearest=30 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=1 speed=41.9 damage=0.00 chasers=3 nearest=90 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=1 speed=48.8 damage=0.00 chasers=3 nearest=15 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] getawaysettings changed to Heat2
+[Lua] [Scanner] state heat=2 speed=35.4 damage=0.00 chasers=3 nearest=180 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] alive
+[Lua] [Scanner] state heat=2 speed=48.1 damage=0.00 chasers=3 nearest=15 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=29.6 damage=0.00 chasers=3 nearest=60 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=28.0 damage=0.00 chasers=3 nearest=60 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=47.4 damage=0.00 chasers=3 nearest=180 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=48.4 damage=0.00 chasers=3 nearest=90 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] alive
+[Lua] [Scanner] state heat=2 speed=37.7 damage=0.00 chasers=3 nearest=30 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=32.6 damage=0.00 chasers=3 nearest=180 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=49.3 damage=0.00 chasers=3 nearest=90 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=46.2 damage=0.00 chasers=3 nearest=180 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=5.0 damage=0.15 chasers=3 nearest=15 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] alive
+[Lua] [Scanner] state heat=2 speed=37.0 damage=0.15 chasers=3 nearest=90 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=35.4 damage=0.15 chasers=3 nearest=30 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=34.2 damage=0.15 chasers=3 nearest=60 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=27.2 damage=0.15 chasers=3 nearest=180 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=27.7 damage=0.15 chasers=3 nearest=30 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] alive
+[Lua] [Scanner] state heat=2 speed=38.0 damage=0.15 chasers=3 nearest=90 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=34.3 damage=0.15 chasers=3 nearest=15 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=36.7 damage=0.15 chasers=3 nearest=60 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=42.6 damage=0.15 chasers=3 nearest=180 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=39.8 damage=0.15 chasers=3 nearest=90 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] alive
+[Lua] [Scanner] state heat=2 speed=41.2 damage=0.15 chasers=3 nearest=30 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=37.6 damage=0.15 chasers=3 nearest=15 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=44.3 damage=0.15 chasers=3 nearest=180 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=48.0 damage=0.15 chasers=3 nearest=180 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] FELONY ROADBLOCK SPAWNED
+[Lua] [Scanner] state heat=2 speed=30.8 damage=0.15 chasers=3 nearest=180 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] alive
+[Lua] [Scanner] state heat=2 speed=33.6 damage=0.15 chasers=3 nearest=180 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=33.8 damage=0.15 chasers=3 nearest=60 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=41.5 damage=0.15 chasers=3 nearest=180 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=48.9 damage=0.15 chasers=3 nearest=15 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] REMOVED ROADBLOCK CAR 1
+[Lua] [Scanner] state heat=2 speed=34.6 damage=0.15 chasers=3 nearest=180 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] alive
+[Lua] [Scanner] state heat=2 speed=45.2 damage=0.15 chasers=3 nearest=180 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=44.4 damage=0.15 chasers=3 nearest=30 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=35.7 damage=0.15 chasers=3 nearest=15 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=37.0 damage=0.15 chasers=3 nearest=60 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=0.5 damage=0.15 chasers=3 nearest=30 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] alive
+[Lua] [Scanner] state heat=2 speed=0.5 damage=0.15 chasers=3 nearest=90 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=0.5 damage=0.15 chasers=3 nearest=60 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=0.5 damage=0.15 chasers=3 nearest=15 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=0.5 damage=0.15 chasers=3 nearest=180 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=0.5 damage=0.15 chasers=3 nearest=60 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] alive
+[Lua] [Scanner] state heat=2 speed=36.5 damage=0.15 chasers=3 nearest=15 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=45.1 damage=0.15 chasers=3 nearest=220 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=38.8 damage=0.15 chasers=3 nearest=220 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=46.5 damage=0.15 chasers=3 nearest=220 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=44.9 damage=0.15 chasers=3 nearest=220 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] alive
+[Lua] [Scanner] state heat=2 speed=25.8 damage=0.15 chasers=3 nearest=220 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=27.1 damage=0.15 chasers=3 nearest=220 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=36.3 damage=0.15 chasers=3 nearest=220 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=31.2 damage=0.15 chasers=3 nearest=220 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=44.9 damage=0.15 chasers=3 nearest=220 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] alive
+[Lua] [Scanner] state heat=2 speed=33.6 damage=0.15 chasers=3 nearest=15 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=29.2 damage=0.15 chasers=3 nearest=40 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=38.2 damage=0.15 chasers=3 nearest=30 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=41.4 damage=0.15 chasers=3 nearest=60 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=36.4 damage=0.15 chasers=3 nearest=60 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] alive
+[Lua] [Scanner] state heat=2 speed=37.4 damage=0.15 chasers=3 nearest=15 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=25.6 damage=0.15 chasers=3 nearest=90 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=33.6 damage=0.15 chasers=3 nearest=30 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] [Scanner] state heat=2 speed=31.5 damage=0.15 chasers=3 nearest=60 heading=0.50
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] filler
+[Lua] ////////////////////////// SAVE GAME called at: 1.0. got busted by cops in freedrive felony
