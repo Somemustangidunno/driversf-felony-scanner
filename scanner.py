@@ -826,28 +826,39 @@ def game_running() -> bool:
 
 
 def follow(path: Path):
-    """Yield new lines of the log; a smaller file (a new game) is read again from the start."""
+    """Yield the lines written to the log from now on (None while there is nothing new).
+
+    The file is read as bytes with real offsets: in text mode `tell()` is an opaque cookie that is huge when a read stops
+    between a CRLF's two characters (the game writing a line), which looked like the log shrinking and replayed the whole
+    session. A line is yielded only once its newline has arrived. A log that really shrinks (a new game) is read again from
+    the start."""
     f = None
-    pos = None
+    pos = 0
+    pending = b""
     while True:
         try:
             size = path.stat().st_size
         except OSError:
             nap(1)
             continue
-        if f is None or (pos is not None and size < pos):
-            if f:
-                f.close()
-            f = open(path, "r", encoding="utf-8", errors="replace")
-            pos = size if pos is None else 0  # at start: only what is written from now on
+        if f is None:
+            f = open(path, "rb")
+            pos = size  # at start: only what is written from now on
             f.seek(pos)
-        line = f.readline()
-        if line:
-            pos = f.tell()
-            yield line.rstrip("\r\n")
-        else:
+        elif size < pos:
+            say_log(f"the log shrank from {pos} to {size} bytes: read again from the start")
+            f.close()
+            f = open(path, "rb")
+            pos, pending = 0, b""
+        chunk = f.read(1 << 16)
+        if not chunk:
             nap(0.1)
             yield None
+            continue
+        pos += len(chunk)
+        *lines, pending = (pending + chunk).split(b"\n")
+        for raw in lines:
+            yield raw.rstrip(b"\r").decode("utf-8", "replace")
 
 
 def main() -> None:
