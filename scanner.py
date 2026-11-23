@@ -7,10 +7,12 @@ events, and plays radio chatter (Unit Vehicles' recorded lines) and pursuit musi
     python scanner.py                       # follow the live log
     python scanner.py --dry-run --replay LOG --speed 20     # no sound: print what would play for a recorded log
 
-Chatter follows Unit Vehicles' sh_chatter.lua (one line at a time, radio key-up and key-off around each line, static or
-an emergency tone before some lines, the same follow-up chains) with these changes: a unit keeps its voice for the whole
-pursuit, lines are dropped when they are too old to matter, no line repeats until a good number of others have played,
-important lines clear the queue of idle talk, and a pursuit that ends cancels what was queued for it.
+Chatter follows the Unit Vehicles addon's radio (one transmission at a time, a key-up chirp and a key-off around each, static
+or an emergency tone before some lines, follow-up chains) with these differences: a unit keeps its voice for the whole pursuit
+and another voice says a line its own does not have, a chain is dropped when its first line has no recording (no reply to
+nothing), a reply is only ever the answer to a line that was spoken, the important lines (a unit down, a hit, a level change,
+the federal takeover, a roadblock, the end of a pursuit) go first and cut a routine line short, lines too old to matter are
+dropped, no line repeats until a good number of others have played, and a pursuit that ends cancels what was queued for it.
 """
 
 from __future__ import annotations
@@ -30,6 +32,56 @@ from pathlib import Path
 AUDIO = (".mp3", ".wav")
 SPEED = 1.0  # --speed: replay clock factor (dry runs)
 DRY = False
+
+# priorities: a higher one goes first and, from two above, cuts a transmission that is already playing
+P_IDLE, P_AMBIENT, P_EVENT, P_IMPORTANT, P_CRITICAL = 1, 2, 3, 4, 5
+
+# Every action folder the scanner can ask for (tools/index_lines.py indexes these; tests/test_coverage.py checks each has a voice).
+ACTIONS = (
+    "acknowledgegeneral addressgroup aggressive arrest arrestacknowledge backupontheway busting callresponding closetoenemy "
+    "d_location damaged damagedcheckin dispatchacknowledgerequest dispatchcalldamagetoproperty dispatchcallhitandrun "
+    "dispatchcallspeeding dispatchcallstreetracing dispatchidletalk dispatchmultipleunitsdownacknowledge dispbreakaway "
+    "donotdisengage enemycrashed foundenemy heat2 heat3 heat4 heat5 heat5acknowledge heat5argue heat5reassure heat6 hittraffic "
+    "identify idletalk losing losingupdate lost lostacknowledge multipleunitsdown onscene passive pursuitstartacknowledge "
+    "pursuitstartranaway pursuitstartwanted quadrant rammed rammedenemy requestbackup requestdisengage requestsitrep responding "
+    "roadblockdeployed roadblockhit roadblockmissed sitrep trafficstoprammed trafficstopspeeding unitrequest wreck"
+).split()
+
+# Lines that lead into a place name get a random one from dispatch/d_location after them (there is no way to name the real
+# place): action -> (folders played before the line, folders played after it), as Unit Vehicles builds its calls
+# (address group, the call, a location, the unit request) and its breakaway report (the report, a location, a quadrant).
+CALL = (("addressgroup",), ("d_location", "unitrequest"))
+AROUND = {
+    "dispatchcallspeeding": CALL,
+    "dispatchcallhitandrun": CALL,
+    "dispatchcallstreetracing": CALL,
+    "dispatchcalldamagetoproperty": CALL,
+    "dispbreakaway": ((), ("d_location", "quadrant")),
+}
+
+DEFAULTS = {
+    "chatter": True,
+    "music": True,
+    "chatter_volume": 0.9,
+    "music_volume": 0.7,
+    "duck_volume": 0.3,
+    "theme": "random",
+    "theme_blacklist": [],
+    "garage_patterns": [],
+    "idle_chatter_seconds": [45, 120],
+    "dispatch_idle_seconds": [120, 180],
+    "pursuit_chatter_seconds": [4, 8],
+    "ambient_cooldown_scale": 0.6,
+    "after_pursuit_quiet_seconds": 30,
+    # lines whose transcript (tools/index_lines.py) matches one of these regular expressions are never played: the game has
+    # no air support, no spike strips and one suspect
+    "line_blacklist": [
+        r"\bair (support|unit|one|two)\b", r"\b(chopper|choppers|helicopter|helicopters|copter|eagle|bird|birds)\b",
+        r"\beye in the sky\b", r"\bspike", r"\b10-?67\b", r"\bbarrel", r"\b(EMP|jammer)\b",
+        r"\bmultiple (suspect |target )?(vehicles|suspects|targets)\b", r"\bboth (vehicles|suspects)\b", r"\bknocked out\b",
+    ],
+    "lines_index": "lines_index.jsonl",
+}
 
 
 def now() -> float:
@@ -69,10 +121,12 @@ PATTERNS = [
     (re.compile(r"\[Scanner\] cop_wrecked model=(\d+)"), "cop_wrecked"),
     (re.compile(r"Cop dismissed: model (\d+)"), "dismissed"),
     (re.compile(r"FELONY ROADBLOCK SPAWNED"), "roadblock"),
-    (re.compile(r"REMOVED ROADBLOCK CAR"), "roadblock_gone"),
-    (re.compile(r"\[Scanner\] state heat=(\S+) speed=(-?[\d.]+) damage=(-?[\d.]+) chasers=(\d+) nearest=(-?\d+) heading=(-?[\d.]+)"), "state"),
-    (re.compile(r"HEAT TABLE SEARCHING SET TO TRUE"), "searching_start"),
-    (re.compile(r"HEAT TABLE SEARCHING SET TO FALSE"), "searching_stop"),
+    (re.compile(r"\[Scanner\] state (.*)$"), "state"),
+    (re.compile(r"\[Scanner\] collision (.*)$"), "collision"),
+    (re.compile(r"\[Scanner\] escaping started"), "escaping_started"),
+    (re.compile(r"\[Scanner\] escaping stopped"), "escaping_stopped"),
+    (re.compile(r"HEAT TABLE SEARCHING SET TO TRUE"), "escaping_started"),
+    (re.compile(r"HEAT TABLE SEARCHING SET TO FALSE"), "escaping_stopped"),
     (re.compile(r"SHOW ESCAPED PROMPT"), "escaped"),
     (re.compile(r"SAVE GAME called at: .*got busted"), "busted"),
     (re.compile(r"SAVE GAME called at: .*got wrecked"), "player_wrecked"),
@@ -80,10 +134,17 @@ PATTERNS = [
 ]
 
 
+def fields(text: str) -> dict[str, str]:
+    """The key=value pairs of a [Scanner] line."""
+    return dict(re.findall(r"(\w+)=(\S+)", text))
+
+
 def parse(line: str, garage: list) -> tuple[str, tuple] | None:
     for rx, name in PATTERNS:
         m = rx.search(line)
         if m:
+            if name in ("state", "collision"):
+                return name, (fields(m.group(1)),)
             return name, m.groups()
     for rx in garage:
         if rx.search(line):
@@ -95,10 +156,12 @@ def parse(line: str, garage: list) -> tuple[str, tuple] | None:
 
 
 class Library:
-    """Files of chatter_root/<profile>/<action>/, listed once; a file is not picked again until 60 others were."""
+    """Files of chatter_root/<profile>/<action>/, listed once. A file is not picked again until 60 others were, and the lines
+    whose transcript matches the blacklist (the index of tools/index_lines.py) are never picked."""
 
-    def __init__(self, root: str):
+    def __init__(self, root: str, blocked: set[str] | None = None):
         self.root = Path(root)
+        self.blocked = blocked or set()
         self.cache: dict[str, list[Path]] = {}
         self.recent: collections.deque = collections.deque(maxlen=60)
 
@@ -107,9 +170,10 @@ class Library:
         if key not in self.cache:
             d = self.root / profile / action
             try:
-                self.cache[key] = sorted(p for p in d.iterdir() if p.suffix.lower() in AUDIO)
+                found = sorted(p for p in d.iterdir() if p.suffix.lower() in AUDIO)
             except OSError:
-                self.cache[key] = []
+                found = []
+            self.cache[key] = [p for p in found if f"{key}/{p.name}" not in self.blocked] or ([] if not found else found[:0])
         return self.cache[key]
 
     def has(self, profile: str, action: str) -> bool:
@@ -131,6 +195,23 @@ class Library:
             return []
 
 
+def load_blocked(cfg: dict, base: Path) -> set[str]:
+    """Keys (profile/action/file) of the indexed lines whose transcript matches the blacklist."""
+    path = base / cfg.get("lines_index", "lines_index.jsonl")
+    if not path.exists() or not cfg.get("line_blacklist"):
+        return set()
+    rx = re.compile("|".join(f"(?:{p})" for p in cfg["line_blacklist"]), re.I)
+    blocked = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if rx.search(row.get("t", "")):
+            blocked.add(row["f"])
+    return blocked
+
+
 # --- audio ----------------------------------------------------------------------------------------------------------
 
 
@@ -143,29 +224,37 @@ class Audio:
             self.pg = pygame
             pygame.mixer.pre_init(44100, -16, 2, 1024)
             pygame.mixer.init()
-            pygame.mixer.set_num_channels(4)
+            pygame.mixer.set_num_channels(6)
             self.voice = pygame.mixer.Channel(0)
-            os.environ.setdefault("SDL_VIDEODRIVER", "dummy")  # the event queue wants the video system; no window opens
-            pygame.display.init()
-            self.music_end = pygame.USEREVENT + 1
-            pygame.mixer.music.set_endevent(self.music_end)
         self.chatter_busy = False
 
-    def play_voice(self, path: Path) -> None:
-        """Play one chatter clip and wait for it to finish."""
+    def play_voice(self, path: Path, abort=None) -> bool:
+        """Play one chatter clip and wait for it to finish; False when `abort()` cut it short."""
         say_log("   >>", "/".join(path.parts[-3:]))
         if DRY:
-            nap(1.6)
-            return
+            end = now() + 1.6
+            while now() < end:
+                if abort and abort():
+                    return False
+                nap(0.05)
+            return True
         try:
             snd = self.pg.mixer.Sound(str(path))
         except Exception as e:  # unreadable file: skip it
             say_log("cannot play", path, e)
-            return
+            return True
         snd.set_volume(self.cfg["chatter_volume"])
         self.voice.play(snd)
         while self.voice.get_busy():
+            if abort and abort():
+                self.voice.stop()
+                return False
             time.sleep(0.02)
+        return True
+
+    def stop_voice(self) -> None:
+        if not DRY:
+            self.voice.stop()
 
 
 # --- music ----------------------------------------------------------------------------------------------------------
@@ -174,9 +263,13 @@ class Audio:
 class Music:
     """The pursuit music of a Unit Vehicles theme folder: intro, heat, transition, cooldown (high / low), busted, escaped.
 
-    intro -> heat (shuffled songs, one after another); a level change plays a transition then goes on with heat;
-    cooldown high while the cops are losing you; cooldown low after the pursuit until it ends; busted and escaped play
-    once. The volume drops while a chatter line plays."""
+    intro -> heat (shuffled songs, one after another); a level change plays a transition then goes on with heat; cooldown
+    high while the cops are losing you; cooldown low after the pursuit until it ends; busted and escaped play once. The
+    volume drops while a chatter line plays.
+
+    The songs are short, so they are decoded into memory and played on a channel of their own: the next song is queued on the
+    channel before the current one ends, which starts it the moment it ends (no pause), and a new state starts at once on the
+    other channel while the old song fades out in 0.12 s."""
 
     FOLDERS = {
         "intro": "intro/default",
@@ -203,8 +296,11 @@ class Music:
         self.level = 1.0
         self.lock = threading.Lock()
         self.current_end = 0.0  # dry run: when the fake song ends
-        self.queued: tuple[str, Path] | None = None  # (state, song) the audio engine starts when the current song ends
-        self.started_at = 0.0
+        self.sounds: collections.OrderedDict = collections.OrderedDict()
+        self.channels = [audio.pg.mixer.Channel(1), audio.pg.mixer.Channel(2)] if not DRY else []
+        self.chan = 0  # the channel the music plays on
+        self.playing: tuple[str, Path] | None = None  # (state, song) now playing
+        self.queued: tuple[str, Path, object] | None = None  # (state, song, Sound) queued on the channel
         self.sent_volume = -1.0
 
     def choose_theme(self) -> None:
@@ -225,125 +321,129 @@ class Music:
         with self.lock:
             self.pending = state
 
+    # -- songs in memory
+    def _sound(self, path: Path):
+        snd = self.sounds.get(path)
+        if snd is None:
+            snd = self.audio.pg.mixer.Sound(str(path))
+            self.sounds[path] = snd
+            while len(self.sounds) > 8:
+                self.sounds.popitem(last=False)
+        else:
+            self.sounds.move_to_end(path)
+        return snd
+
+    def _pick(self, state: str, avoid: Path | None) -> Path | None:
+        songs = self.songs(state)
+        fresh = [s for s in songs if s not in self.recent and s != avoid] or [s for s in songs if s != avoid] or songs
+        return random.choice(fresh) if fresh else None
+
+    def _volume(self) -> float:
+        return self.cfg["music_volume"] * self.level
+
+    # -- starting and queueing
     def _start(self, state: str) -> None:
         self.state = state
+        self.queued = None
         if state == "idle":
             self._stop()
             return
-        songs = self.songs(state)
-        if not songs:
+        song = self._pick(state, None)
+        if song is None:
             say_log("music: no songs for", state)
-            self.state = "idle"
+            self.state, self.playing = "idle", None
             return
-        fresh = [s for s in songs if s not in self.recent] or songs
-        song = random.choice(fresh)
         self.recent.append(song)
+        self.playing = (state, song)
         say_log("music:", state, "-", song.name)
         if DRY:
             self.current_end = now() + 25
             return
-        pg = self.audio.pg
-        pg.mixer.music.load(str(song))
-        self.sent_volume = self.cfg["music_volume"] * self.level
-        pg.mixer.music.set_volume(self.sent_volume)
-        pg.mixer.music.play()
-        self.started_at = now()
-        self._queue_next(state, song)
+        old = self.channels[self.chan]
+        self.chan = 1 - self.chan
+        new = self.channels[self.chan]
+        self.sent_volume = self._volume()
+        new.set_volume(self.sent_volume)
+        new.play(self._sound(song))
+        if old.get_busy():
+            old.fadeout(120)
+        self._queue_next()
 
-    def _next_for(self, state: str, current: Path | None) -> tuple[str, Path] | None:
-        """The state and song that follow `state`'s: its own shuffle again for the looping states, the next state's first
-        song otherwise (intro and transition go on with heat), nothing after a song that plays once."""
-        nxt = state if state in self.LOOPING else self.NEXT.get(state, "idle")
-        if nxt == "idle":
-            return None
-        songs = self.songs(nxt)
-        fresh = [x for x in songs if x not in self.recent and x != current] or [x for x in songs if x != current] or songs
-        return (nxt, random.choice(fresh)) if fresh else None
-
-    def _queue_next(self, state: str, current: Path | None) -> None:
-        """Hand the next song to the audio engine now, so it starts the moment this one ends: no pause between songs (the
-        scanner used to notice the end and then load the next song: a poll and a load of silence)."""
-        self.queued = self._next_for(state, current)
-        if self.queued is not None and not DRY:
-            self.audio.pg.mixer.music.queue(str(self.queued[1]))
-
-    def _on_song_end(self) -> None:
-        """The audio engine finished a song (MUSIC_END): the queued one is playing now."""
-        if self.queued is None:
+    def _queue_next(self) -> None:
+        """Queue the song that follows the one playing on the channel."""
+        self.queued = None
+        if self.playing is None:
             return
-        state, song = self.queued
-        self.state = state
-        self.recent.append(song)
-        say_log("music:", state, "-", song.name, "(queued)")
-        self._queue_next(state, song)
+        state, song = self.playing
+        nxt = state if state in self.LOOPING else self.NEXT.get(state, "idle")
+        if nxt == "idle" or DRY:
+            return
+        follow = self._pick(nxt, song)
+        if follow is None:
+            return
+        snd = self._sound(follow)
+        self.channels[self.chan].queue(snd)
+        self.queued = (nxt, follow, snd)
 
     def _stop(self) -> None:
-        self.queued = None
+        self.playing, self.queued = None, None
         if not DRY:
-            self.audio.pg.mixer.music.fadeout(600)
+            for c in self.channels:
+                if c.get_busy():
+                    c.fadeout(600)
         self.current_end = 0.0
 
-    def _playing(self) -> bool:
-        if DRY:
-            return now() < self.current_end
-        return self.audio.pg.mixer.music.get_busy()
+    def _switched(self) -> bool:
+        """The queued song has started on the channel: it becomes the song playing."""
+        if self.queued is None:
+            return False
+        state, song, snd = self.queued
+        ch = self.channels[self.chan]
+        if ch.get_sound() is not snd:
+            return False
+        self.state, self.playing = state, (state, song)
+        self.recent.append(song)
+        say_log("music:", state, "-", song.name, "(queued)")
+        self._queue_next()
+        return True
 
     def tick(self) -> None:
         with self.lock:
             want, self.pending = self.pending, None
         if want is not None:
-            if self.state != "idle" and not DRY:
-                self._fade_out()
             self._start(want)
-        elif not DRY and self._ended():
-            self._on_song_end()
-        elif self.state != "idle" and not self._playing():
-            nxt = self.state if self.state in self.LOOPING else self.NEXT.get(self.state, "idle")
-            self._start(nxt)
+        elif DRY:
+            if self.state != "idle" and now() >= self.current_end:
+                nxt = self.state if self.state in self.LOOPING else self.NEXT.get(self.state, "idle")
+                self._start(nxt)
+        elif self.state != "idle":
+            if not self._switched() and not self.channels[self.chan].get_busy():
+                self.state, self.playing, self.queued = "idle", None, None  # a song that plays once is over
         target = self.cfg["duck_volume"] if self.duck else 1.0
         self.level += max(-0.04, min(0.04, target - self.level))
         if not DRY and self.state != "idle":
-            volume = self.cfg["music_volume"] * self.level
+            volume = self._volume()
             if abs(volume - self.sent_volume) > 0.004:  # not every tick: a volume change takes the audio lock
                 self.sent_volume = volume
-                self.audio.pg.mixer.music.set_volume(volume)
-
-    def _ended(self) -> bool:
-        """True when a song finished on its own and the queued one took over (MUSIC_END, ignored just after a start of our
-        own: stopping the old song posts one too)."""
-        pg = self.audio.pg
-        got = pg.event.get(self.audio.music_end)
-        return bool(got) and now() - self.started_at > 0.5 and self.queued is not None and pg.mixer.music.get_busy()
-
-    def _fade_out(self) -> None:
-        pg = self.audio.pg
-        for i in range(10, 0, -1):
-            pg.mixer.music.set_volume(self.cfg["music_volume"] * self.level * i / 10)
-            time.sleep(0.04)
-        pg.mixer.music.stop()
+                self.channels[self.chan].set_volume(volume)
 
 
-# --- the chatter director --------------------------------------------------------------------------------------------
-
-
-# Lines that lead into a place name get a random one from dispatch/d_location after them (there is no way to name the real
-# place): action -> (folders played before the line, folders played after it), as Unit Vehicles builds its calls
-# (address group, the call, a location, the unit request) and its breakaway report (the report, a location, a quadrant).
-CALL = (("addressgroup",), ("d_location", "unitrequest"))
-AROUND = {
-    "dispatchcallspeeding": CALL,
-    "dispatchcallhitandrun": CALL,
-    "dispatchcallstreetracing": CALL,
-    "dispatchcalldamagetoproperty": CALL,
-    "dispbreakaway": ((), ("d_location", "quadrant")),
-}
+# --- the chatter -----------------------------------------------------------------------------------------------------
 
 
 class Step:
-    """One radio transmission: who (voice), the folder (action) and what plays before the line (pre)."""
+    """One radio transmission: who (voice), the folder (action), what plays before the line (pre: static or an emergency
+    tone) and whether the unit gives its callsign first."""
 
-    def __init__(self, voice: str, action: str, pre: str | None = None, model: str | None = None):
-        self.voice, self.action, self.pre, self.model = voice, action, pre, model
+    def __init__(self, voice: str, action: str, pre: str | None = None, model: str | None = None, callsign: bool = False):
+        self.voice, self.action, self.pre, self.model, self.callsign = voice, action, pre, model, callsign
+
+
+# Actions a unit voice is judged by when voices are given out: the profiles that have most of them are the ones used first.
+CORE = (
+    "trafficstopspeeding trafficstoprammed closetoenemy damaged damagedcheckin passive rammedenemy pursuitstartranaway "
+    "heat5acknowledge roadblockhit lost heat2 identify"
+).split()
 
 
 class Chatter:
@@ -356,10 +456,14 @@ class Chatter:
         self.cool: dict[str, float] = {}
         self.units: dict[str, str] = {}  # model id -> its voice profile, kept for the pursuit
         self.active: list[str] = []  # model ids seen in the pursuit
-        self.cops = lib.profiles("cop")
+        cops = lib.profiles("cop")
+        score = {c: sum(lib.has(c, a) for a in CORE) for c in cops}
+        best = max(score.values(), default=0)
+        self.cops = cops
+        self.wide = [c for c in cops if score[c] >= best - 2] or cops  # the voices with the widest coverage
         self.feds = lib.profiles("fed")
-        self.last_voice = ""
         self.busy = False  # a sequence is being played (or its gap is running)
+        self.current: dict | None = None
         self.generation = 0  # raised when a pursuit ends: older queued lines are dropped
 
     # -- voices
@@ -367,28 +471,34 @@ class Chatter:
         if model is None and self.active:
             model = random.choice(self.active)
         if model is None:
-            return random.choice(self.cops) if self.cops else "dispatch"
+            return random.choice(self.wide) if self.wide else "dispatch"
         if model not in self.units:
             taken = set(self.units.values())
-            free = [c for c in self.cops if c not in taken] or self.cops
+            free = [c for c in self.wide if c not in taken] or [c for c in self.cops if c not in taken] or self.wide
             self.units[model] = random.choice(free)
         return self.units[model]
 
-    def other_voice(self, model: str | None) -> str:
-        mine = self.unit_voice(model) if model else None
-        pool = [self.unit_voice(m) for m in self.active if self.unit_voice(m) != mine] or [c for c in self.cops if c != mine]
-        return random.choice(pool) if pool else (mine or "dispatch")
-
-    def voices(self, step: Step) -> list[str]:
+    def candidates(self, step: Step) -> list[str]:
+        """The voices to try for a line, best first: the unit's own, then the others that have the folder."""
         v = step.voice
         if v == "self":
-            return [self.unit_voice(step.model)]
+            mine = self.unit_voice(step.model)
+            rest = [c for c in self.cops if c != mine]
+            random.shuffle(rest)
+            return [mine, *rest]
         if v == "other":
-            return [self.other_voice(step.model)]
+            mine = self.unit_voice(step.model) if step.model else None
+            others = [self.unit_voice(m) for m in self.active if self.unit_voice(m) != mine]
+            rest = [c for c in self.cops if c != mine and c not in others]
+            random.shuffle(rest)
+            random.shuffle(others)
+            return [*others, *rest, *([mine] if mine else [])]
         if v == "cross":
             return ["cross", "dispatch"]
         if v == "fed":
-            return [random.choice(self.feds), "cross"] if self.feds else ["cross"]
+            feds = list(self.feds)
+            random.shuffle(feds)
+            return [*feds, "cross"]
         return [v]
 
     # -- queue
@@ -398,11 +508,11 @@ class Chatter:
         self.cool[key] = now() + seconds
         return True
 
-    def enqueue(self, steps: list[Step], prio: int = 2, max_age: float = 10.0, label: str = "") -> None:
+    def enqueue(self, steps: list[Step], prio: int = P_EVENT, max_age: float = 10.0, label: str = "") -> None:
         if not self.cfg.get("chatter", True):
             return
         with self.cv:
-            if prio >= 3:  # important lines clear idle and routine talk that has not started
+            if prio >= P_EVENT:  # important lines clear idle and routine talk that has not started
                 self.queue = [q for q in self.queue if q["prio"] >= prio]
             if len(self.queue) >= 4:
                 lowest = min(self.queue, key=lambda q: q["prio"])
@@ -410,19 +520,25 @@ class Chatter:
                     return
                 self.queue.remove(lowest)
             self.queue.append(
-                {"steps": steps, "prio": prio, "born": now(), "max_age": max_age, "gen": self.generation, "label": label}
+                {"steps": steps, "prio": prio, "born": now(), "max_age": max_age, "gen": self.generation, "label": label, "abort": False}
             )
+            cur = self.current
+            if cur is not None and prio >= cur["prio"] + 2:  # cut a routine line short for an important one
+                cur["abort"] = True
             self.cv.notify()
 
-    def cancel_all(self) -> None:
+    def cancel_all(self, stop_now: bool = True) -> None:
+        """A pursuit ended: what was queued is dropped and (stop_now) what is being said stops."""
         with self.cv:
             self.generation += 1
             self.queue.clear()
+            if self.current is not None and stop_now:
+                self.current["abort"] = True
 
     # -- playback
     def _clips(self, step: Step) -> list[Path]:
         line = voice = None
-        for voice in self.voices(step):
+        for voice in self.candidates(step):
             line = self.lib.pick(voice, step.action)
             if line:
                 break
@@ -437,6 +553,8 @@ class Chatter:
             if pre:
                 clips.append(pre)
         head, tail = AROUND.get(step.action, ((), ()))
+        if step.callsign:
+            head = ("identify", *head)
         for folder in head:
             clip = self.lib.pick(voice, folder)
             if clip:
@@ -458,24 +576,36 @@ class Chatter:
                     self.cv.wait()
                 best = max(self.queue, key=lambda q: (q["prio"], -q["born"]))
                 self.queue.remove(best)
-            if best["gen"] != self.generation or now() - best["born"] > best["max_age"]:
-                self.busy = False
-                continue  # stale: the moment it was for has passed
+                if best["gen"] != self.generation or now() - best["born"] > best["max_age"]:
+                    continue  # stale: the moment it was for has passed
+                self.current = best
             say_log("chatter:", best["label"])
             self.busy = True
             for n, step in enumerate(best["steps"]):
-                if best["gen"] != self.generation:
+                if best["abort"] or best["gen"] != self.generation:
                     break
                 clips = self._clips(step)
                 if not clips:
+                    if n == 0:
+                        say_log("   (no recording for", step.action + "; the sequence is dropped)")
+                        break  # nothing to reply to
                     continue
                 self.music.duck = True
                 for clip in clips:
-                    self.audio.play_voice(clip)
+                    if not self.audio.play_voice(clip, lambda: best["abort"] or best["gen"] != self.generation):
+                        break
                 self.music.duck = False
-                nap(random.uniform(0.5, 1.4))
-            nap(random.uniform(1.0, 2.5))
+                if not best["abort"]:
+                    nap(random.uniform(0.5, 1.4))
+            self.music.duck = False
+            with self.cv:
+                self.current = None
+            if not best["abort"]:
+                nap(random.uniform(1.0, 2.5))
             self.busy = False
+
+
+# --- the director ----------------------------------------------------------------------------------------------------
 
 
 class Director:
@@ -483,29 +613,39 @@ class Director:
 
     def __init__(self, cfg: dict, chatter: Chatter, music: Music):
         self.cfg, self.chatter, self.music = cfg, chatter, music
+        self.alive_at = -1e9  # last "[Scanner] alive" heartbeat: the game prints it while the player drives in the world
+        self.next_idle = now() + random.uniform(*cfg["idle_chatter_seconds"])
+        self.next_dispatch_idle = now() + random.uniform(*cfg["dispatch_idle_seconds"])
+        self.quiet_until = 0.0  # no free-roam talk before this (just after a pursuit)
+        self.cut_until = 0.0  # no talk during the game's cutscenes
+        self._reset_pursuit()
+
+    def _reset_pursuit(self) -> None:
         self.in_pursuit = False
+        self.begun = False  # the pursuit proper has begun (felony level 1, or "resisting arrest"); before it a cop only warns
         self.heat = 0
         self.searching = False
-        self.intro_pending = False
-        self.started_at = 0.0
         self.escaped = False
-        self.wrecks: collections.deque = collections.deque(maxlen=4)
-        self.next_idle = now() + random.uniform(*cfg["idle_chatter_seconds"])
-        self.next_losing_update = 0.0
-        self.begun = False  # the pursuit proper has begun (felony level 1, or the game's "resisting arrest"); before it a cop only warns
+        self.started_at = 0.0
+        self.stop_acked = False  # dispatch has acknowledged a traffic stop
         self.rammed_at = -1e9  # the last time the suspect rammed a cop in the warning phase
-        self.next_dispatch_idle = now() + random.uniform(*cfg["dispatch_idle_seconds"])
-        self.st: dict | None = None  # last "[Scanner] state" line: speed, damage, chasers, nearest cop, heading
-        self.last_impact = -1e9
+        self.st: dict | None = None  # the last "[Scanner] state" line, as numbers
+        self.wrecks: collections.deque = collections.deque(maxlen=4)
         self.stopped_since: float | None = None
         self.stop_said = False
         self.near_since: float | None = None
         self.far_since: float | None = None
         self.next_ambient = 0.0
-        self.alive_at = -1e9  # last "[Scanner] alive" heartbeat: the game prints it while the player drives in the world
+        self.next_losing_update = 0.0
+        self.rb_waiting = False  # a roadblock has spawned and has not been announced
+        self.rb_announced = False
+        self.rb_min = 1e9  # the closest the player has come to the roadblock
+        self.rb_resolved = True
 
     # -- helpers
-    def say(self, key, cool, steps, prio=2, age=10.0, label=""):
+    def say(self, key, cool, steps, prio=P_EVENT, age=10.0, label=""):
+        if now() < self.cut_until:
+            return  # a cutscene is running
         if self.chatter.ready(key, cool):
             self.chatter.enqueue(steps, prio, age, label or key)
 
@@ -517,6 +657,12 @@ class Director:
         if model and model not in self.chatter.active:
             self.chatter.active.append(model)
             del self.chatter.active[:-8]
+
+    def quiet(self) -> None:
+        """The pursuit is over: nothing queued, nothing being said, no idle talk for a while."""
+        self.chatter.cancel_all(stop_now=True)
+        self.chatter.cool.clear()
+        self.quiet_until = now() + self.cfg["after_pursuit_quiet_seconds"]
 
     # -- events
     def handle(self, name: str, args: tuple) -> None:
@@ -531,8 +677,7 @@ class Director:
     def on_session_start(self):
         """The game (re)started: back to the menu."""
         self.alive_at = -1e9
-        self.in_pursuit = self.searching = self.intro_pending = self.escaped = False
-        self.heat = 0
+        self._reset_pursuit()
         self.chatter.cancel_all()
         self.chatter.cool.clear()
         self.want_music("idle")
@@ -546,10 +691,8 @@ class Director:
     def on_pursuit_start(self):
         if self.in_pursuit:
             return
-        self.in_pursuit, self.heat, self.searching, self.escaped = True, 0, False, False
-        self.begun, self.rammed_at = False, -1e9
-        self.intro_pending, self.started_at = True, now()
-        self.st, self.stopped_since, self.near_since, self.far_since = None, None, None, None
+        self._reset_pursuit()
+        self.in_pursuit, self.started_at = True, now()
         self.next_ambient = now() + 12
         self.chatter.units.clear()
         self.chatter.active.clear()
@@ -560,29 +703,35 @@ class Director:
         intro and the opening lines. Until then a cop only warns (a traffic stop). True when it began just now."""
         if self.begun or not self.in_pursuit:
             return False
-        self.begun, self.intro_pending = True, False
+        self.begun = True
         self.next_ambient = now() + 12
         self.want_music("intro")
         steps = [Step("self", random.choice(["pursuitstartwanted", "pursuitstartranaway"]), pre="emergency")]
-        steps.append(Step("dispatch", "pursuitstartacknowledge"))  # (no place name: it names a district itself)
-        self.say("start", 5, steps, prio=4, age=15, label="pursuit start")
+        steps.append(Step("dispatch", "pursuitstartacknowledge"))
+        self.say("start", 5, steps, prio=P_IMPORTANT, age=15, label="pursuit start")
         return True
-
-    def on_chaser_warning(self):
-        """A cop's siren before the chase: a traffic stop. His lines are the traffic stop ones: the rammed ones when the
-        suspect rammed him, the speeding ones in any other case (speeding included)."""
-        if not self.in_pursuit or self.begun:
-            return
-        rammed = now() - self.rammed_at < 15
-        steps = [Step("self", "trafficstoprammed" if rammed else "trafficstopspeeding", "static" if rammed else None)]
-        steps.append(Step("dispatch", "dispatchacknowledgerequest"))
-        self.say("trafficstop", 20, steps, prio=3, label="traffic stop (rammed)" if rammed else "traffic stop")
 
     def on_resisting(self):
         if not self.in_pursuit:
             self.on_pursuit_start()
         self._begin()
 
+    # -- the warning phase: a traffic stop
+    def _traffic_stop(self, rammed: bool) -> None:
+        steps = [Step("self", "trafficstoprammed" if rammed else "trafficstopspeeding", "static" if rammed else None)]
+        if not self.stop_acked:  # dispatch answers the first stop only
+            steps.append(Step("dispatch", "dispatchacknowledgerequest"))
+        self.say("trafficstop_ram" if rammed else "trafficstop", 12 if rammed else 20, steps, prio=P_EVENT, label="traffic stop (rammed)" if rammed else "traffic stop")
+
+    def on_chaser_warning(self):
+        """A cop's siren before the chase: a traffic stop. His lines are the traffic stop ones: the rammed ones when the
+        suspect rammed him, the speeding ones in any other case (speeding included)."""
+        if not self.in_pursuit or self.begun:
+            return
+        self._traffic_stop(now() - self.rammed_at < 15)
+        self.stop_acked = True
+
+    # -- felony level
     def on_heat(self, n):
         n = int(n)
         if n == 0:
@@ -597,184 +746,200 @@ class Director:
             self._heat_chain(n)
         if began:
             return
-        if not self.intro_pending and self.music.state not in ("intro", "idle") and not self.searching:
+        if self.music.state not in ("intro", "idle") and not self.searching:
             self.want_music("transition")
-        elif self.music.state == "idle" and not self.intro_pending:
+        elif self.music.state == "idle":
             self.want_music("heat")
 
     def _heat_chain(self, n: int) -> None:
-        report = random.choice([Step("cross", f"heat{n}", "emergency"), Step("dispatch", f"heat{n}"), Step("self", f"heat{n}", "emergency")])
-        steps = [report]
-        if n == 5:  # the federal takeover: the patrol units comply, or argue and are reassured, then comply
+        """A level change: the commander's or dispatch's report (dispatch brings the state units in at 2 to 4); at 5 the
+        federal takeover: the federal report, the patrol units comply, or argue, are reassured and then comply."""
+        if n == 5:
+            steps = [Step("fed", "heat5", "emergency")]
             if random.random() < 0.5:
                 steps.append(Step("other", "heat5acknowledge"))
             else:
                 steps += [Step("other", "heat5argue"), Step("dispatch", "heat5reassure"), Step("other", "heat5acknowledge")]
-        elif random.random() < 0.4:
-            steps.append(Step("other", "acknowledgegeneral"))
+            label = "federal takeover"
+        else:
+            who = random.choices([Step("dispatch", f"heat{n}"), Step("cross", f"heat{n}", "emergency"), Step("self", f"heat{n}", "emergency")], weights=[5, 3, 1])[0]
+            steps = [who]
+            if random.random() < 0.4:
+                steps.append(Step("other", f"heat{n}acknowledge" if n == 5 else "acknowledgegeneral"))
+            label = f"heat {n}"
         self.chatter.cool.pop(f"heat{n}", None)
-        self.say(f"heat{n}", 3, steps, prio=3, age=15, label=f"heat {n}")
+        self.say(f"heat{n}", 3, steps, prio=P_CRITICAL if n == 5 else P_IMPORTANT, age=15, label=label)
 
+    # -- units
     def on_chaser_joined(self, model):
         self.touch(model)
         if not self.begun and now() - self.started_at > 25:  # the chase has gone on without a level or a "resisting" line
             self._begin()
-        if self.in_pursuit:
-            if random.random() < 0.6:
-                self.say("joined", 9, [Step("self", "responding", model=model)], label="unit responding")
-            else:
-                self.say("joined", 9, [Step("self", "onscene", model=model)], label="unit on scene")
+        if not self.begun:
+            return  # before the chase only the warning cop speaks
+        if random.random() < 0.6:
+            self.say("joined", 9, [Step("self", "responding", model=model)], label="unit responding")
+        else:
+            self.say("joined", 9, [Step("self", "onscene", model=model, callsign=True)], label="unit on scene")
 
     def on_takedown(self, model):
+        """A cop goes in to ram: what he says is what he is about to do, so it is worth saying only at once."""
         self.touch(model)
-        self.say("takedown", 18, [Step("self", random.choice(["rammedenemy", "aggressive", "closetoenemy"]), model=model)], label="takedown")
+        if self.begun and not self.searching:
+            self.say("takedown", 25, [Step("self", "aggressive", model=model)], age=3, label="takedown")
 
     def on_low_hp(self, model, damage):
         self.touch(model)
-        self.say(f"hp{model}", 40, [Step("other", "damagedcheckin"), Step("self", "damaged", "static", model=model)], label="damaged check-in")
+        if self.begun:
+            self.say("damaged", 45, [Step("other", "damagedcheckin"), Step("self", "damaged", "static", model=model)], label="damaged check-in")
 
     def on_cop_wrecked(self, model):
         self.touch(model)
         t = now()
         self.wrecks.append(t)
-        recent = [w for w in self.wrecks if t - w < 25]
-        if len(recent) >= 2:
+        if len([w for w in self.wrecks if t - w < 25]) >= 2:
             steps = [Step("self", "multipleunitsdown", "static", model=model), Step("dispatch", "dispatchmultipleunitsdownacknowledge")]
             self.chatter.cool.pop("wreck", None)
-            self.say("wreck", 6, steps, prio=3, label="multiple units down")
+            self.say("wreck", 6, steps, prio=P_CRITICAL, age=25, label="multiple units down")
         else:
-            self.say("wreck", 6, [Step("self", "wreck", "static", model=model)], prio=3, label="unit down")
+            self.say("wreck", 6, [Step("self", "wreck", "static", model=model)], prio=P_CRITICAL, age=25, label="unit down")
 
     def on_dismissed(self, model):
-        self.say("dismiss", 20, [Step("self", "requestdisengage", model=model)], label="unit dropping back")
+        self.say("dismiss", 25, [Step("self", "requestdisengage", model=model)], label="unit dropping back")
 
+    # -- collisions
+    def on_collision(self, d: dict):
+        """A collision of the player's car (the game's own callback): with a cop (who hit whom), traffic, a roadblock car."""
+        if not self.in_pursuit:
+            return
+        with_, resp = d.get("with", ""), d.get("resp", "")
+        force = float(d.get("force", 0))
+        if with_ == "cop":
+            if not self.begun:  # a cop who is stopping him
+                if resp == "player":
+                    self.rammed_at = now()
+                    self._traffic_stop(True)
+                    self.stop_acked = True
+            elif resp == "player":
+                self.say("copsrammed", 6, [Step("self", "rammed")], prio=P_IMPORTANT, age=4, label="cop rammed by the suspect")
+            else:
+                self.say("copram", 6, [Step("self", "rammedenemy")], prio=P_IMPORTANT, age=4, label="suspect hit by a cop")
+        elif with_ == "traffic" and self.begun and resp == "player":
+            self.say("hittraffic", 10, [Step("self", "hittraffic")], age=5, label="suspect hit traffic")
+        elif with_ == "roadblock" and self.begun:
+            self._roadblock_result(True)
+        elif with_ == "world" and self.begun and force >= 20000:
+            self.say("crash", 15, [Step("self", "enemycrashed")], age=5, label="suspect crashed")
+
+    # -- roadblocks
     def on_roadblock(self):
-        self.say("roadblock", 25, [Step(random.choice(["self", "dispatch"]), "roadblockdeployed")], label="roadblock")
+        if not self.in_pursuit:
+            return
+        self.rb_waiting, self.rb_announced, self.rb_resolved, self.rb_min = True, False, False, 1e9
+        if not (self.st and self.st.get("rb", -1) >= 0):  # no distance in the log: said at once
+            self._announce_roadblock()
+
+    def _announce_roadblock(self) -> None:
+        if self.rb_announced:
+            return
+        self.rb_announced, self.rb_waiting = True, False
+        self.say("roadblock", 20, [Step(random.choice(["self", "dispatch"]), "roadblockdeployed")], prio=P_IMPORTANT, age=6, label="roadblock ahead")
+
+    def _roadblock_result(self, hit: bool) -> None:
+        if self.rb_resolved:
+            return
+        self.rb_resolved = True
+        who = random.choice(["self", "dispatch"])
+        if hit:
+            self.say("rbresult", 10, [Step(who, "roadblockhit")], prio=P_IMPORTANT, age=5, label="roadblock hit")
+        else:
+            self.say("rbresult", 10, [Step(who, "roadblockmissed")], prio=P_IMPORTANT, age=5, label="roadblock missed")
 
     def on_roadblock_gone(self):
-        if not self.in_pursuit:
-            return
-        who = random.choice(["self", "dispatch"])
-        if now() - self.last_impact < 8:  # the suspect hit it
-            self.say("rbresult", 12, [Step(who, "roadblockhit")], label="roadblock hit")
-        else:
-            self.say("rbresult", 12, [Step(who, "roadblockmissed")], label="roadblock missed")
+        self.rb_waiting = False
 
-    def on_state(self, heat, speed, damage, chasers, nearest, heading):
-        """The pursuit's status line (every 1.5 s): impacts, a stop, cops close or far."""
+    # -- state of the pursuit
+    def on_state(self, d: dict):
+        """The pursuit's status line (every 1.5 s): a cutscene, a roadblock coming and passed, a stop, cops close or far."""
         t = now()
-        speed, damage, chasers, nearest = float(speed), float(damage), int(chasers), float(nearest)
-        prev = self.st
-        self.st = {"t": t, "speed": speed, "damage": damage, "chasers": chasers, "nearest": nearest, "heading": float(heading)}
+        speed, nearest, chasers = float(d.get("speed", 0)), float(d.get("nearest", -1)), int(d.get("chasers", 0))
+        self.st = {"t": t, "speed": speed, "damage": float(d.get("damage", 0)), "chasers": chasers, "nearest": nearest,
+                   "heading": float(d.get("heading", 0)), "rb": float(d.get("rb", -1))}
+        if int(d.get("cut", 0)):
+            self.cut_until = t + 2.0
         if not self.in_pursuit:
             return
-        if prev:
-            jump = damage - prev["damage"]
-            if (jump >= 0.04 or (prev["speed"] >= 15 and speed < 0.4 * prev["speed"])) and t - self.last_impact > 6:
-                self.last_impact = t
-                if not self.begun:  # before the chase: a hit on the cop who is stopping him
-                    if 0 <= nearest < 20:
-                        self.rammed_at = t
-                        self.say("trafficstop_ram", 12, [Step("self", "trafficstoprammed", "static"), Step("dispatch", "dispatchacknowledgerequest")], prio=3, label="traffic stop (rammed)")
-                elif jump >= 0.12 and random.random() < 0.5:
-                    self.say("impact", 8, [Step("self", "enemycrashed")], prio=3, label="suspect crashed")
-                elif 0 <= nearest < 20:
-                    self.say("impact", 8, [Step("self", "rammedenemy")], prio=3, label="suspect hit")
-                else:
-                    self.say("impact", 8, [Step("self", "hittraffic")], prio=3, label="suspect hit traffic")
-        if speed < 2.5 and chasers:  # stopped with cops about
+        rb = self.st["rb"]
+        if rb >= 0:
+            if self.rb_waiting and rb < 260:
+                self._announce_roadblock()
+            if not self.rb_resolved:
+                self.rb_min = min(self.rb_min, rb)
+                if self.rb_min < 50 and rb > self.rb_min + 15:  # past it without a collision
+                    self._roadblock_result(False)
+        if speed < 2.5 and chasers and self.begun:  # stopped with cops about
             self.stopped_since = self.stopped_since or t
             if t - self.stopped_since > 3 and not self.stop_said:
                 self.stop_said = True
-                self.say("stopped", 15, [Step("self", "busting")], prio=3, label="suspect stopped")
+                self.say("stopped", 15, [Step("self", "busting")], prio=P_EVENT, label="suspect stopped")
         elif speed >= 6:
             self.stopped_since, self.stop_said = None, False
-        if 0 <= nearest < 25:
-            self.near_since = self.near_since or t
-            if t - self.near_since > 4:
-                self.say("close", 25, [Step("self", "closetoenemy")], label="cop close to the suspect")
-        else:
-            self.near_since = None
-        if nearest > 150:
-            self.far_since = self.far_since or t
-        else:
-            if self.far_since and t - self.far_since > 6 and 0 <= nearest < 80:
-                self.say("regained", 30, [Step("self", "foundenemy", "emergency")], prio=3, label="suspect found again")
-            self.far_since = None
+        if self.begun and not self.searching:
+            if 0 <= nearest < 25:
+                self.near_since = self.near_since or t
+                if t - self.near_since > 4:
+                    self.say("close", 25, [Step("self", "closetoenemy")], label="cop close to the suspect")
+            else:
+                self.near_since = None
+            if nearest > 150:
+                self.far_since = self.far_since or t
+            else:
+                if self.far_since and t - self.far_since > 6 and 0 <= nearest < 80:
+                    self.say("regained", 30, [Step("self", "foundenemy", "emergency", callsign=False)], prio=P_IMPORTANT, label="suspect found again")
+                self.far_since = None
 
-    def _ambient(self) -> None:
-        """Talk that fits the moment, every few seconds of a pursuit: what the cops would say about how it is going."""
-        st, t = self.st, now()
-        if not st or t - st["t"] > 6:
-            return
-        near, far = 0 <= st["nearest"] < 40, st["nearest"] > 120
-        pool = [
-            (1, "amb_onscene", 30, [Step("self", "onscene")], "unit on scene"),
-            (1, "amb_ack", 30, [Step("self", "acknowledgegeneral")], "unit acknowledges"),
-        ]
-        if near:
-            pool += [
-                (3, "amb_close", 30, [Step("self", "closetoenemy")], "cop close to the suspect"),
-                (2, "amb_aggr", 40, [Step("self", "aggressive"), Step("other", "acknowledgegeneral")], "cops move in"),
-                (1, "amb_pass", 40, [Step("self", "passive"), Step("other", "acknowledgegeneral")], "cops hold back"),
-            ]
-        if far:
-            pool += [(3, "amb_backup", 45, [Step("self", "requestbackup"), Step("dispatch", "backupontheway")], "backup requested")]
-        if st["speed"] > 40:
-            pool += [(3, "amb_sitrep", 45, [Step("dispatch", "requestsitrep"), Step("self", "sitrep")], "situation report")]
-        if st["damage"] > 0.4:
-            pool += [(2, "amb_dmg", 60, [Step("self", "sitrep")], "report on the damaged suspect")]
-        if t - self.started_at > 60 and self.heat >= 3:
-            pool += [(1, "amb_pull", 90, [Step("self", "requestdisengage"), Step("cross", "donotdisengage")], "cop asks to drop back")]
-        ready = [p for p in pool if self.chatter.cool.get(p[1], 0) <= t]  # (cooldowns are set scaled, see below)
-        if not ready:
-            return
-        w, key, cool, steps, label = random.choices(ready, weights=[p[0] for p in ready])[0]
-        self.say(key, cool * self.cfg["ambient_cooldown_scale"], steps, label=label)
-
-    def on_searching_start(self):
-        if self.searching or not self.in_pursuit:
+    # -- losing the cops
+    def on_escaping_started(self):
+        if not self.in_pursuit or self.searching:
             return
         self.searching = True
-        self.say("losing", 15, [Step("self", "losing"), Step("dispatch", "dispbreakaway", "emergency")], prio=3, label="losing the suspect")
+        self.say("losing", 15, [Step("self", "losing"), Step("dispatch", "dispbreakaway", "emergency")], prio=P_IMPORTANT, label="losing the suspect")
         self.next_losing_update = now() + random.uniform(18, 30)
-        if not self.intro_pending and self.music.state not in ("intro",):
-            self.want_music("cooldown_high")
+        self.want_music("cooldown_high")
 
-    def on_searching_stop(self):
+    def on_escaping_stopped(self):
         if not self.searching:
             return
         self.searching = False
-        if self.in_pursuit and not self.intro_pending:
+        if self.in_pursuit:
+            self.say("regained", 10, [Step("self", "foundenemy", "emergency")], prio=P_IMPORTANT, label="suspect found again")
             self.want_music("heat")
 
     def on_escaped(self):
         self.in_pursuit, self.searching, self.escaped = False, False, True
-        self.chatter.cancel_all()
-        self.chatter.cool.clear()
-        self.say("lost", 5, [Step(random.choice(["self", "dispatch"]), "lost"), Step("dispatch", "lostacknowledge")], prio=4, age=15, label="suspect lost")
+        self.quiet()
+        self.say("lost", 5, [Step(random.choice(["self", "dispatch"]), "lost"), Step("dispatch", "lostacknowledge")], prio=P_CRITICAL, age=15, label="suspect lost")
         self.want_music("cooldown_low")
 
-    def on_busted(self):
+    # -- the end
+    def _arrested(self, label: str) -> None:
         self.in_pursuit, self.searching = False, False
-        self.chatter.cancel_all()
-        self.chatter.cool.clear()
-        self.say("busted", 5, [Step("self", "arrest"), Step("dispatch", "arrestacknowledge")], prio=4, age=15, label="suspect arrested")
+        self.quiet()
+        self.say("busted", 5, [Step("self", "arrest"), Step("dispatch", "arrestacknowledge")], prio=P_CRITICAL, age=15, label=label)
         self.want_music("busted")
 
+    def on_busted(self):
+        self._arrested("suspect arrested")
+
     def on_player_wrecked(self):
-        self.in_pursuit, self.searching = False, False
-        self.chatter.cancel_all()
-        self.chatter.cool.clear()
-        self.say("crashed", 5, [Step("self", "enemycrashed")], prio=4, age=15, label="suspect crashed")
-        self.want_music("busted")
+        self._arrested("suspect stopped")
 
     def on_pursuit_over(self):
         was = self.in_pursuit
-        self.in_pursuit, self.searching, self.intro_pending = False, False, False
+        self.in_pursuit, self.searching = False, False
         self.heat = 0
         if was:  # over without escape, bust or wreck: treated as an escape
-            self.chatter.cancel_all()
+            self.quiet()
             if self.music.state in ("intro", "heat", "transition", "cooldown_high"):
                 self.want_music("cooldown_low")
             self.escaped = True
@@ -789,17 +954,44 @@ class Director:
     # -- time-driven talk
     def tick(self, game_running: bool) -> None:
         t = now()
-        if self.in_pursuit and not self.searching and not self.intro_pending and t >= self.next_ambient \
+        if self.in_pursuit and self.searching and t >= self.next_losing_update:
+            self.next_losing_update = t + random.uniform(20, 35)
+            self.say("losingupdate", 15, [Step("dispatch", "losingupdate")], label="losing update")
+        if self.in_pursuit and self.begun and not self.searching and t >= self.next_ambient \
                 and not self.chatter.queue and not self.chatter.busy:
             lo, hi = self.cfg["pursuit_chatter_seconds"]
             self.next_ambient = t + random.uniform(lo, hi) * (0.75 if self.heat >= 4 else 1.0)
             self._ambient()
-        if self.in_pursuit and self.searching and t >= self.next_losing_update:
-            self.next_losing_update = t + random.uniform(20, 35)
-            self.say("losingupdate", 15, [Step("dispatch", "losingupdate")], label="losing update")
-        if not self.in_pursuit and self.in_world and game_running and t >= self.next_idle and not self.chatter.queue:
+        if not self.in_pursuit and self.in_world and game_running and t >= self.next_idle and t >= self.quiet_until \
+                and not self.chatter.queue and not self.chatter.busy:
             self.next_idle = t + random.uniform(*self.cfg["idle_chatter_seconds"])
             self._idle()
+
+    def _ambient(self) -> None:
+        """Talk that fits the moment, every few seconds of a pursuit: what the cops would say about how it is going. Replies
+        are chains (a prompt and its answer); nothing answers by itself."""
+        st, t = self.st, now()
+        if not st or t - st["t"] > 6:
+            return
+        near, far = 0 <= st["nearest"] < 40, st["nearest"] > 120
+        pool = [(1, "amb_onscene", 30, [Step("self", "onscene", callsign=True)], "unit on scene")]
+        if near:
+            pool += [
+                (3, "amb_close", 30, [Step("self", "closetoenemy")], "cop close to the suspect"),
+                (2, "amb_aggr", 40, [Step("self", "aggressive"), Step("other", "acknowledgegeneral")], "cops move in"),
+                (1, "amb_pass", 40, [Step("self", "passive"), Step("other", "acknowledgegeneral")], "cops hold back"),
+            ]
+        if far:
+            pool += [(3, "amb_backup", 45, [Step("self", "requestbackup"), Step("dispatch", "backupontheway")], "backup requested")]
+        if st["speed"] > 40 or st["damage"] > 0.4:
+            pool += [(3, "amb_sitrep", 45, [Step("dispatch", "requestsitrep"), Step("self", "sitrep")], "situation report")]
+        if t - self.started_at > 60 and self.heat >= 3:
+            pool += [(1, "amb_pull", 90, [Step("self", "requestdisengage"), Step("cross", "donotdisengage")], "cop asks to drop back")]
+        ready = [p for p in pool if self.chatter.cool.get(p[1], 0) <= t]
+        if not ready:
+            return
+        w, key, cool, steps, label = random.choices(ready, weights=[p[0] for p in ready])[0]
+        self.say(key, cool * self.cfg["ambient_cooldown_scale"], steps, prio=P_AMBIENT, label=label)
 
     def _idle(self) -> None:
         r = random.random()
@@ -809,9 +1001,9 @@ class Director:
         elif r < 0.3:
             steps = [Step("dispatch", "idletalk")]
         else:
-            call = random.choice(["dispatchcallspeeding", "dispatchcallhitandrun", "dispatchcallstreetracing", "dispatchcalldamagetoproperty", "dispatchcallunknowndescription"])
+            call = random.choice(["dispatchcallspeeding", "dispatchcallhitandrun", "dispatchcallstreetracing", "dispatchcalldamagetoproperty"])
             steps = [Step("dispatch", call, "emergency"), Step("self", "callresponding"), Step("dispatch", "dispatchacknowledgerequest")]
-        self.chatter.enqueue(steps, prio=1, max_age=20, label="free roam")
+        self.chatter.enqueue(steps, prio=P_IDLE, max_age=20, label="free roam")
 
 
 # --- running ----------------------------------------------------------------------------------------------------
@@ -861,6 +1053,13 @@ def follow(path: Path):
             yield raw.rstrip(b"\r").decode("utf-8", "replace")
 
 
+def load_config(path: str) -> dict:
+    if not Path(path).exists():
+        sys.exit(f"no {path}: copy config.example.json to config.json and set the paths in it")
+    cfg = {**DEFAULTS, **json.loads(Path(path).read_text(encoding="utf-8"))}
+    return cfg
+
+
 def main() -> None:
     global SPEED, DRY
     ap = argparse.ArgumentParser()
@@ -869,12 +1068,11 @@ def main() -> None:
     ap.add_argument("--replay", help="feed this log file instead of following the live one")
     ap.add_argument("--speed", type=float, default=1.0, help="clock factor for --replay")
     args = ap.parse_args()
-    if not Path(args.config).exists():
-        sys.exit(f"no {args.config}: copy config.example.json to config.json and set the paths in it")
-    cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    cfg = load_config(args.config)
     SPEED, DRY = args.speed, args.dry_run
     garage = [re.compile(p) for p in cfg.get("garage_patterns", [])]
-    lib = Library(cfg["chatter_root"])
+    blocked = load_blocked(cfg, Path(args.config).resolve().parent)
+    lib = Library(cfg["chatter_root"], blocked)
     audio = Audio(cfg)
     music = Music(cfg, audio)
     chatter = Chatter(cfg, lib, audio, music)
@@ -887,11 +1085,17 @@ def main() -> None:
             time.sleep(0.03)
 
     threading.Thread(target=music_loop, daemon=True).start()
-    say_log("scanner ready;", len(lib.profiles("cop")), "cop voices,", len(music.themes), "music themes")
+    say_log("scanner ready;", len(lib.profiles("cop")), "cop voices (widest coverage:", ",".join(c[3:] for c in chatter.wide) + "),", len(music.themes), "music themes,", len(blocked), "lines blocked")
     running, checked = True, 0.0
     source = (l.rstrip("\r\n") for l in open(args.replay, encoding="utf-8", errors="replace")) if args.replay else follow(Path(cfg["log"]))
     for line in source:
         if args.replay:
+            if line.startswith("#wait "):  # replay pacing: "#wait N" lets N seconds of game time pass
+                end = now() + float(line.split()[1])
+                while now() < end:
+                    director.tick(True)
+                    nap(0.1)
+                continue
             time.sleep(0.02)
         if not args.replay and not args.dry_run and now() - checked > 10:
             checked, running = now(), game_running()
@@ -900,7 +1104,7 @@ def main() -> None:
             continue
         ev = parse(line, garage)
         if ev:
-            say_log("event:", ev[0], *ev[1])
+            say_log("event:", ev[0], *(ev[1] if ev[0] not in ("state", "collision") else (ev[1][0],)))
             director.handle(*ev)
     if args.replay:
         nap(30)

@@ -5,3 +5,4 @@ scanner.log
 !samples/*.log
 .venv/
 __pycache__/
+lines_index.jsonl

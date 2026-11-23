@@ -42,6 +42,8 @@ Every event and every clip it plays goes to `scanner.log`.
 | `pursuit_chatter_seconds` | time between the unprompted lines of a pursuit (lower: they talk more) |
 | `ambient_cooldown_scale` | how soon the same kind of line may come back (1: the defaults, lower: sooner) |
 | `idle_chatter_seconds`, `dispatch_idle_seconds` | free roam (only while you drive in the world) |
+| `after_pursuit_quiet_seconds` | no free-roam talk for this long after a pursuit |
+| `line_blacklist`, `lines_index` | regular expressions; a line whose transcript (built with `python tools/index_lines.py`, needs faster-whisper, kept on your machine) matches is never played: the game has no air support, spike strips or second suspect |
 | `garage_patterns` | regular expressions of a log line that means "entered a garage" (plays the escaped song); none known yet |
 
 ## The log lines it reads
@@ -54,7 +56,8 @@ got busted / got wrecked`, `Pursuit census (over)`, `GAMESTATE>Game Started`.
 From a mod (the SFPD edition's felony patches, `game-mods/felony-rework` in
 [driversf-forza-sfpd](https://github.com/)): `[Scanner] alive` every 5 s while you drive in the world (free-roam
 chatter waits for it, which also keeps it quiet in menus and while paused), `[Scanner] state heat=.. speed=..
-damage=.. chasers=.. nearest=.. heading=..` every 1.5 s of a pursuit (impacts, stops, cops close or far), and
+damage=.. chasers=.. nearest=.. heading=.. rb=.. cut=..` every 1.5 s of a pursuit (stops, cops close or far, the distance to a roadblock, a cutscene running),
+`[Scanner] collision with=cop|traffic|roadblock|world resp=player|other force=N`, `[Scanner] escaping started|stopped` and
 `[Scanner] cop_wrecked model=N`.
 
 ## Notes
