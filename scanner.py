@@ -133,6 +133,9 @@ PATTERNS = [
     (re.compile(r"\[Scanner\] escaping stopped"), "escaping_stopped"),
     (re.compile(r"HEAT TABLE SEARCHING SET TO TRUE"), "escaping_started"),
     (re.compile(r"HEAT TABLE SEARCHING SET TO FALSE"), "escaping_stopped"),
+    (re.compile(r"\[Scanner\] repair needed"), "repair_needed"),
+    (re.compile(r"\[Scanner\] repaired"), "repaired"),
+    (re.compile(r"\[Scanner\] repair cancelled"), "repair_cancelled"),
     (re.compile(r"SHOW ESCAPED PROMPT"), "escaped"),
     (re.compile(r"SAVE GAME called at: .*got busted"), "busted"),
     (re.compile(r"SAVE GAME called at: .*got wrecked"), "player_wrecked"),
@@ -697,6 +700,7 @@ class Director:
         self.searching = False
         self.escaped = False
         self.started_at = 0.0
+        self.repair_pending = False  # escaped in a damaged car: the cops stay on the lookout until it is repaired
         self.stop_acked = False  # dispatch has acknowledged a traffic stop
         self.stop_warned = 0.0  # when a cop last warned the driver (a traffic stop): "he is pulling over" follows if the car slows
         self.stop_fine = False
@@ -1083,11 +1087,36 @@ class Director:
             self.say("regained", 10, [Step("self", "foundenemy", "emergency")], prio=P_IMPORTANT, label="suspect found again")
             self.want_music("heat")
 
+    def on_repair_needed(self):
+        """The game says the escape was in a damaged car (it printed this just before the escape): until the car is repaired
+        the suspect is not fully lost."""
+        self.repair_pending = True
+
     def on_escaped(self):
-        self.in_pursuit, self.searching, self.escaped = False, False, True
+        self.in_pursuit, self.searching = False, False
         self.quiet()
-        self.say("lost", 5, [Step(random.choice(["self", "dispatch"]), "lost"), Step("dispatch", "lostacknowledge")], prio=P_CRITICAL, age=15, label="suspect lost")
+        if self.repair_pending:  # still reported: the cooldown music goes on, nothing is said yet
+            self.escaped = False
+            self.want_music("cooldown_low")
+            return
+        self.escaped = True
+        self._lost_lines()
         self.want_music("cooldown_low")
+
+    def _lost_lines(self):
+        self.say("lost", 5, [Step(random.choice(["self", "dispatch"]), "lost"), Step("dispatch", "lostacknowledge")], prio=P_CRITICAL, age=15, label="suspect lost")
+
+    def on_repaired(self):
+        """The car was repaired (or swapped) after an escape: fully escaped."""
+        if not self.repair_pending:
+            return
+        self.repair_pending, self.escaped = False, False
+        self._lost_lines()
+        self.want_music("escaped")
+
+    def on_repair_cancelled(self):
+        """A cop spotted the car again: a new pursuit (its start resets the rest)."""
+        self.repair_pending = False
 
     # -- the end
     def _arrested(self, label: str) -> None:
@@ -1113,6 +1142,8 @@ class Director:
             self.escaped = True
 
     def on_garage_enter(self):
+        if self.repair_pending:  # the repair (or leaving the car) says when the escape is complete
+            return
         if self.escaped or self.music.state == "cooldown_low":
             self.escaped = False
             self.want_music("escaped")
