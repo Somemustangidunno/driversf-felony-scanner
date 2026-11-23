@@ -61,6 +61,7 @@ PATTERNS = [
     (re.compile(r"\[Scanner\] alive"), "alive"),
     (re.compile(r"Presence set to Trying To Lose The Cops"), "pursuit_start"),
     (re.compile(r"GETAWAY CONSIDERED RESISTING ARREST"), "resisting"),
+    (re.compile(r"CHASER WARNING\s*$"), "chaser_warning"),
     (re.compile(r"getawaysettings changed to Heat(\d)"), "heat"),
     (re.compile(r"Chaser joined: model (\d+)"), "chaser_joined"),
     (re.compile(r"MODEL ID: (\d+) TAKING DOWN"), "takedown"),
@@ -491,6 +492,8 @@ class Director:
         self.wrecks: collections.deque = collections.deque(maxlen=4)
         self.next_idle = now() + random.uniform(*cfg["idle_chatter_seconds"])
         self.next_losing_update = 0.0
+        self.begun = False  # the pursuit proper has begun (felony level 1, or the game's "resisting arrest"); before it a cop only warns
+        self.rammed_at = -1e9  # the last time the suspect rammed a cop in the warning phase
         self.next_dispatch_idle = now() + random.uniform(*cfg["dispatch_idle_seconds"])
         self.st: dict | None = None  # last "[Scanner] state" line: speed, damage, chasers, nearest cop, heading
         self.last_impact = -1e9
@@ -543,26 +546,42 @@ class Director:
     def on_pursuit_start(self):
         if self.in_pursuit:
             return
-        self.in_pursuit, self.heat, self.searching, self.escaped = True, 1, False, False
+        self.in_pursuit, self.heat, self.searching, self.escaped = True, 0, False, False
+        self.begun, self.rammed_at = False, -1e9
         self.intro_pending, self.started_at = True, now()
         self.st, self.stopped_since, self.near_since, self.far_since = None, None, None, None
         self.next_ambient = now() + 12
         self.chatter.units.clear()
         self.chatter.active.clear()
         self.music.choose_theme()
+
+    def _begin(self) -> bool:
+        """The chase proper starts (the game says the suspect is resisting arrest, or the felony level reaches 1): the
+        intro and the opening lines. Until then a cop only warns (a traffic stop). True when it began just now."""
+        if self.begun or not self.in_pursuit:
+            return False
+        self.begun, self.intro_pending = True, False
+        self.next_ambient = now() + 12
+        self.want_music("intro")
         steps = [Step("self", random.choice(["pursuitstartwanted", "pursuitstartranaway"]), pre="emergency")]
         steps.append(Step("dispatch", "pursuitstartacknowledge"))  # (no place name: it names a district itself)
         self.say("start", 5, steps, prio=4, age=15, label="pursuit start")
+        return True
 
-    def _intro(self):
-        if self.intro_pending:
-            self.intro_pending = False
-            self.want_music("intro")
+    def on_chaser_warning(self):
+        """A cop's siren before the chase: a traffic stop. His lines are the traffic stop ones: the rammed ones when the
+        suspect rammed him, the speeding ones in any other case (speeding included)."""
+        if not self.in_pursuit or self.begun:
+            return
+        rammed = now() - self.rammed_at < 15
+        steps = [Step("self", "trafficstoprammed" if rammed else "trafficstopspeeding", "static" if rammed else None)]
+        steps.append(Step("dispatch", "dispatchacknowledgerequest"))
+        self.say("trafficstop", 20, steps, prio=3, label="traffic stop (rammed)" if rammed else "traffic stop")
 
     def on_resisting(self):
         if not self.in_pursuit:
             self.on_pursuit_start()
-        self._intro()
+        self._begin()
 
     def on_heat(self, n):
         n = int(n)
@@ -571,10 +590,13 @@ class Director:
         if not self.in_pursuit:
             self.on_pursuit_start()
         old, self.heat = self.heat, n
-        if n == old:
+        began = self._begin()  # (the music then is the intro)
+        if n == old and not began:
             return
         if n > old and n >= 2:
             self._heat_chain(n)
+        if began:
+            return
         if not self.intro_pending and self.music.state not in ("intro", "idle") and not self.searching:
             self.want_music("transition")
         elif self.music.state == "idle" and not self.intro_pending:
@@ -595,8 +617,8 @@ class Director:
 
     def on_chaser_joined(self, model):
         self.touch(model)
-        if self.intro_pending and now() - self.started_at > 4:
-            self._intro()
+        if not self.begun and now() - self.started_at > 25:  # the chase has gone on without a level or a "resisting" line
+            self._begin()
         if self.in_pursuit:
             if random.random() < 0.6:
                 self.say("joined", 9, [Step("self", "responding", model=model)], label="unit responding")
@@ -650,7 +672,11 @@ class Director:
             jump = damage - prev["damage"]
             if (jump >= 0.04 or (prev["speed"] >= 15 and speed < 0.4 * prev["speed"])) and t - self.last_impact > 6:
                 self.last_impact = t
-                if jump >= 0.12 and random.random() < 0.5:
+                if not self.begun:  # before the chase: a hit on the cop who is stopping him
+                    if 0 <= nearest < 20:
+                        self.rammed_at = t
+                        self.say("trafficstop_ram", 12, [Step("self", "trafficstoprammed", "static"), Step("dispatch", "dispatchacknowledgerequest")], prio=3, label="traffic stop (rammed)")
+                elif jump >= 0.12 and random.random() < 0.5:
                     self.say("impact", 8, [Step("self", "enemycrashed")], prio=3, label="suspect crashed")
                 elif 0 <= nearest < 20:
                     self.say("impact", 8, [Step("self", "rammedenemy")], prio=3, label="suspect hit")
