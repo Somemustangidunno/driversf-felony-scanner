@@ -361,13 +361,38 @@ class Music:
     def _sound(self, path: Path):
         snd = self.sounds.get(path)
         if snd is None:
-            snd = self.audio.pg.mixer.Sound(str(path))
+            snd = self._trimmed(self.audio.pg.mixer.Sound(str(path)))
             self.sounds[path] = snd
             while len(self.sounds) > 8:
                 self.sounds.popitem(last=False)
         else:
             self.sounds.move_to_end(path)
         return snd
+
+    SILENCE = 250  # a sample this small (of 32768) is silence
+    PAD = 16  # frames of the silence that stay
+
+    def _trimmed(self, snd):
+        """The song without the silence the mp3 decoder adds at both ends (about 50 ms in front, 10-20 ms behind: the
+        encoder's delay and padding): queued back to back the songs would otherwise have a gap between them."""
+        pg = self.audio.pg
+        init = pg.mixer.get_init()
+        if not init or init[1] != -16:
+            return snd
+        channels = init[2]
+        raw = snd.get_raw()
+        samples = memoryview(raw[: len(raw) // 2 * 2]).cast("h")
+        frames = len(samples) // channels
+
+        def loud(frame: int) -> bool:
+            return any(abs(samples[frame * channels + c]) > self.SILENCE for c in range(channels))
+
+        first = next((f for f in range(min(frames, 6000)) if loud(f)), 0)
+        last = next((frames - f for f in range(1, min(frames, 6000)) if loud(frames - f)), frames)
+        first, last = max(0, first - self.PAD), min(frames, last + self.PAD)
+        if last <= first or (first == 0 and last == frames):
+            return snd
+        return pg.mixer.Sound(buffer=raw[first * channels * 2 : last * channels * 2])
 
     def _pick(self, state: str, avoid: Path | None) -> Path | None:
         songs = self.songs(state)
