@@ -1,0 +1,11 @@
+[Scanner] alive
+Presence set to Trying To Lose The Cops
+getawaysettings changed to Heat2
+[Scanner] unit model=280 kind=base
+Chaser joined: model 280, emergency type 2
+#wait 40
+[Scanner] busting started
+#wait 8
+[Scanner] busting stopped
+#wait 5
+[Scanner] alive

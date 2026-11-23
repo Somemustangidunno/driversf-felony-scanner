@@ -133,6 +133,8 @@ PATTERNS = [
     (re.compile(r"\[Scanner\] escaping stopped"), "escaping_stopped"),
     (re.compile(r"HEAT TABLE SEARCHING SET TO TRUE"), "escaping_started"),
     (re.compile(r"HEAT TABLE SEARCHING SET TO FALSE"), "escaping_stopped"),
+    (re.compile(r"\[Scanner\] busting started"), "busting_started"),
+    (re.compile(r"\[Scanner\] busting stopped"), "busting_stopped"),
     (re.compile(r"\[Scanner\] cutscene on"), "cutscene_on"),
     (re.compile(r"\[Scanner\] cutscene off"), "cutscene_off"),
     (re.compile(r"\[Scanner\] fine paid"), "fine_paid"),
@@ -576,13 +578,13 @@ class Chatter:
             self.units[model] = random.choice(free)
         return self.units[model]
 
-    def candidates(self, step: Step) -> list[str]:
-        out = self._candidates(step)
+    def candidates(self, step: Step, used: frozenset | set = frozenset()) -> list[str]:
+        out = self._candidates(step, used)
         if step.action.startswith("heat5") and step.voice in ("self", "other"):  # only the patrol cops 1 to 3 have these answers
             out += [c for c in self.cops if c not in out]
         return out
 
-    def _candidates(self, step: Step) -> list[str]:
+    def _candidates(self, step: Step, used: frozenset | set = frozenset()) -> list[str]:
         """The voices to try for a line, best first: the unit's own, then the others that have the folder."""
         v = step.voice
         if v == "self":
@@ -593,12 +595,16 @@ class Chatter:
             return [mine, *rest]
         if v == "other":
             mine = self.unit_voice(step.model) if step.model else None
-            others = [self.unit_voice(m) for m in self.active if self.unit_voice(m) != mine]
+            # another unit than the ones that already spoke in this sequence (a unit does not answer himself: with one unit in the
+            # pursuit there is nobody to answer, and the reply is left out; the heat 5 exchange has stand-in patrol voices)
+            others = [v for v in dict.fromkeys(self.unit_voice(m) for m in self.active) if v != mine and v not in used]
+            if not others and not step.action.startswith("heat5"):
+                return []
             pool = self.feds if self.heat >= 5 and self.feds else self.cops
-            rest = [c for c in pool if c != mine and c not in others]
+            rest = [c for c in pool if c != mine and c not in others and c not in used]
             random.shuffle(rest)
             random.shuffle(others)
-            return [*others, *rest, *([mine] if mine else [])]
+            return [*others, *rest, *([mine] if mine and mine not in used else [])]
         if v == "cross":
             return ["cross", "dispatch"]
         if v == "fed":
@@ -648,7 +654,7 @@ class Chatter:
             self.hold = on
             self.hold_since = now()
             if on:
-                if self.current is not None:
+                if self.current is not None and self.current["prio"] < P_CRITICAL:
                     self.current["abort"] = True
             else:
                 for q in self.queue:
@@ -671,16 +677,16 @@ class Chatter:
                 self.current["abort"] = True
 
     # -- playback
-    def _clips(self, step: Step) -> list[Path]:
+    def _clips(self, step: Step, used: frozenset | set = frozenset()) -> tuple[list[Path], str | None]:
         if now() < self.jam_until and step.voice != "dispatch":  # comms down: only static
-            return [c for c in (self.lib.pick("misc", "chirpgeneric"), self.lib.pick("misc", "static"), self.lib.pick("misc", "radiooff")) if c]
+            return [c for c in (self.lib.pick("misc", "chirpgeneric"), self.lib.pick("misc", "static"), self.lib.pick("misc", "radiooff")) if c], None
         line = voice = None
-        for voice in self.candidates(step):
+        for voice in self.candidates(step, used):
             line = self.lib.pick(voice, step.action, step.tags)
             if line:
                 break
         if line is None:
-            return []
+            return [], None
         clips = []
         chirp = self.lib.pick("misc", "chirpgeneric")
         if chirp:
@@ -704,24 +710,30 @@ class Chatter:
         off = self.lib.pick("misc", "radiooff")
         if off:
             clips.append(off)
-        return clips
+        return clips, voice
 
     def run(self) -> None:
         while True:
             with self.cv:
-                while not self.queue or self.hold:
+                while True:
+                    ready = [q for q in self.queue if not self.hold or q["prio"] >= P_CRITICAL]  # the end of a pursuit speaks over its cutscene
+                    if ready:
+                        break
                     self.cv.wait()
-                best = max(self.queue, key=lambda q: (q["prio"], -q["born"]))
+                best = max(ready, key=lambda q: (q["prio"], -q["born"]))
                 self.queue.remove(best)
                 if best["gen"] != self.generation or now() - best["born"] > best["max_age"]:
                     continue  # stale: the moment it was for has passed
                 self.current = best
             say_log("chatter:", best["label"])
             self.busy = True
+            spoken: set[str] = set()  # the unit voices that spoke in this sequence: none of them answers another
             for n, step in enumerate(best["steps"]):
                 if best["abort"] or best["yield"] or best["gen"] != self.generation:
                     break
-                clips = self._clips(step)
+                clips, voice = self._clips(step, spoken)
+                if voice and step.voice in ("self", "other", "cross", "fed") and voice != "dispatch":
+                    spoken.add(voice)
                 if not clips:
                     if n == 0:
                         say_log("   (no recording for", step.action + "; the sequence is dropped)")
@@ -964,8 +976,8 @@ class Director:
         self.touch(model)
         if not self.begun and now() - self.started_at > 25:  # the chase has gone on without a level or a "resisting" line
             self._begin()
-        if not self.begun:
-            return  # before the chase only the warning cop speaks
+        if not self.begun or self.searching:
+            return  # before the chase only the warning cop speaks; while he is being looked for nobody has eyes on him
         if self.backup_coming is not None and self.joins > self.backup_coming:
             self.backup_coming = None
             self.say("joined", 9, [Step("dispatch", "backuponscene")], label="the backup is on scene")
@@ -1162,7 +1174,7 @@ class Director:
         if not self.in_pursuit or self.searching:
             return
         self.searching = True
-        self.say("losing", 15, [Step("self", "losing"), Step("dispatch", "dispbreakaway", "emergency")], prio=P_IMPORTANT, label="losing the suspect")
+        self.say("losing", self.SEARCH_GAP, [Step("self", "losing"), Step("dispatch", "dispbreakaway", "emergency")], prio=P_IMPORTANT, label="losing the suspect")
         self.next_losing_update = now() + random.uniform(18, 30)
         self.want_music("cooldown_high")
 
@@ -1173,8 +1185,7 @@ class Director:
         if self.in_pursuit:
             # dispatch's search talk (the perimeter, the updates) is out of date: it stops, and the unit says he found him
             self.chatter.cancel_labels(self.SEARCH_TALK)
-            self.chatter.cool.pop("regained", None)
-            self.say("regained", 10, [Step("self", "foundenemy", "emergency")], prio=P_IMPORTANT, label="suspect found again")
+            self.say("regained", self.SEARCH_GAP, [Step("self", "foundenemy", "emergency")], prio=P_IMPORTANT, label="suspect found again")
             self.want_music("heat")
 
     def _set_repair(self, pending: bool) -> None:
@@ -1182,6 +1193,7 @@ class Director:
         if hasattr(self, "music"):
             self.music.loop_low = pending  # the cooldown song goes round until the repair (or whatever ends it)
 
+    SEARCH_GAP = 60.0  # s: the least time between two "losing him" or two "found him again" lines (the search flaps on and off)
     SEARCH_TALK = ("losing the suspect", "losing update")  # dispatch's talk while the suspect is being looked for
 
     def on_reported_spot(self):
@@ -1197,6 +1209,18 @@ class Director:
         """The game says the escape was in a damaged car (it printed this just before the escape): until the car is repaired
         the suspect is not fully lost."""
         self._set_repair(True)
+
+    def on_busting_started(self):
+        """The game's "busted in 5 seconds" countdown: a unit orders the driver out over his loudspeaker or reports that he is
+        stopped."""
+        if not self.in_pursuit:
+            return
+        self.stop_said = True  # the state line's "suspect stopped" would say the same
+        action = "bullhorn/arrest" if random.random() < 0.5 else "busting"
+        self.say("busting", 8, [Step("self", action)], prio=P_IMPORTANT, age=4, interrupt=True, label="busted in a few seconds")
+
+    def on_busting_stopped(self):
+        pass
 
     def on_cutscene_on(self):
         """The game says a cutscene started (the patrol cop's spotted sequence ...): nothing is said, what is queued waits."""
