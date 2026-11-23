@@ -612,7 +612,7 @@ class Chatter:
         self.cool[key] = now() + seconds
         return True
 
-    def enqueue(self, steps: list[Step], prio: int = P_EVENT, max_age: float = 10.0, label: str = "") -> None:
+    def enqueue(self, steps: list[Step], prio: int = P_EVENT, max_age: float = 10.0, label: str = "", interrupt: bool = False) -> None:
         if not self.cfg.get("chatter", True):
             return
         with self.cv:
@@ -631,7 +631,16 @@ class Chatter:
                 cur["abort"] = True
             elif cur is not None and prio >= P_CRITICAL and prio > cur["prio"]:  # a unit down waits for no one: the line
                 cur["yield"] = True  # that is being said ends, the rest of its sequence is dropped
+            if interrupt and cur is not None and cur["prio"] < P_IMPORTANT:  # talk without priority stops for it
+                cur["abort"] = True
             self.cv.notify()
+
+    def cancel_labels(self, labels: tuple) -> None:
+        """Drop the queued talk with one of these labels and stop it if it is being said (the moment it was for has passed)."""
+        with self.cv:
+            self.queue = [q for q in self.queue if q["label"] not in labels]
+            if self.current is not None and self.current["label"] in labels:
+                self.current["abort"] = True
 
     def cancel_all(self, stop_now: bool = True) -> None:
         """A pursuit ended: what was queued is dropped and (stop_now) what is being said stops."""
@@ -739,6 +748,7 @@ class Director:
         self.escaped = False
         self.started_at = 0.0
         self._set_repair(False)  # escaped in a damaged car: the cops stay on the lookout until it is repaired
+        self.hit_said: dict[str, float] = {}  # unit model -> when it last reported being hit
         self.fine_paid = False  # the "escaped" prompt that follows is a paid fine
         self.reported_spot = False  # a patrol cop recognised a reported vehicle: he found a wanted suspect, there is no traffic stop
         self.stop_acked = False  # dispatch has acknowledged a traffic stop
@@ -769,11 +779,11 @@ class Director:
         self.chatter.jam_until = 0.0
 
     # -- helpers
-    def say(self, key, cool, steps, prio=P_EVENT, age=10.0, label=""):
+    def say(self, key, cool, steps, prio=P_EVENT, age=10.0, label="", interrupt=False):
         if now() < self.cut_until:
             return  # a cutscene is running
         if self.chatter.ready(key, cool):
-            self.chatter.enqueue(steps, prio, age, label or key)
+            self.chatter.enqueue(steps, prio, age, label or key, interrupt)
 
     def want_music(self, state: str) -> None:
         if self.cfg.get("music", True):
@@ -952,14 +962,16 @@ class Director:
         if len([w for w in self.wrecks if t - w < 25]) >= 2:
             steps = [Step("self", "multipleunitsdown", "static", model=model), Step("dispatch", "dispatchmultipleunitsdownacknowledge")]
             self.chatter.cool.pop("wreck", None)
-            self.say("wreck", 6, steps, prio=P_CRITICAL, age=25, label="multiple units down")
+            self.say("wreck", 6, steps, prio=P_CRITICAL, age=25, label="multiple units down", interrupt=True)
         else:
-            self.say("wreck", 6, [Step("self", "wreck", "static", model=model)], prio=P_CRITICAL, age=25, label="unit down")
+            self.say("wreck", 6, [Step("self", "wreck", "static", model=model)], prio=P_CRITICAL, age=25, label="unit down", interrupt=True)
 
     def on_dismissed(self, model):
         self.say("dismiss", 25, [Step("self", "requestdisengage", model=model)], label="unit dropping back")
 
     # -- collisions
+    HIT_COOLDOWN = 20.0  # s between two hit reports of one unit
+
     def on_collision(self, d: dict):
         """A collision of the player's car (the game's own callback): with a cop (who hit whom), traffic, a roadblock car."""
         if not self.in_pursuit:
@@ -976,8 +988,11 @@ class Director:
                     self.stop_acked = True
             elif resp == "player":
                 where = d.get("dir", "")  # which side of the cop was hit (the game's positions), "" when unknown
-                self.say("copsrammed", 6, [Step("self", "rammed", "static", tags=(where,) if where else ())], prio=P_IMPORTANT, age=4,
-                         label="cop rammed by the suspect" + (f" ({where})" if where else ""))
+                model = d.get("model", "")
+                if now() - self.hit_said.get(model, -1e9) >= self.HIT_COOLDOWN:  # a unit that was hit does not report it again for a while
+                    self.hit_said[model] = now()
+                    self.say("copsrammed", 6, [Step("self", "rammed", "static", model=model if model not in ("", "0") else None, tags=(where,) if where else ())],
+                             prio=P_IMPORTANT, age=4, interrupt=True, label="cop rammed by the suspect" + (f" ({where})" if where else ""))
             elif self.chatter.kinds.get(d.get("model", "")) == "rhino":
                 self.say("rhinohit", 6, [Step("rhino", "rhinohit")], prio=P_IMPORTANT, age=4, label="rhino hit the suspect")
             else:
@@ -1125,6 +1140,9 @@ class Director:
             return
         self.searching = False
         if self.in_pursuit:
+            # dispatch's search talk (the perimeter, the updates) is out of date: it stops, and the unit says he found him
+            self.chatter.cancel_labels(("losing the suspect", "losing update"))
+            self.chatter.cool.pop("regained", None)
             self.say("regained", 10, [Step("self", "foundenemy", "emergency")], prio=P_IMPORTANT, label="suspect found again")
             self.want_music("heat")
 
