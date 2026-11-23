@@ -827,6 +827,7 @@ class Director:
     def on_pursuit_start(self):
         if self.in_pursuit:
             return
+        self.chatter.cancel_labels(self.SEARCH_TALK)  # a new pursuit: the old search talk is out of date
         self._reset_pursuit()
         self.in_pursuit, self.started_at = True, now()
         self.next_ambient = now() + 12
@@ -1141,7 +1142,7 @@ class Director:
         self.searching = False
         if self.in_pursuit:
             # dispatch's search talk (the perimeter, the updates) is out of date: it stops, and the unit says he found him
-            self.chatter.cancel_labels(("losing the suspect", "losing update"))
+            self.chatter.cancel_labels(self.SEARCH_TALK)
             self.chatter.cool.pop("regained", None)
             self.say("regained", 10, [Step("self", "foundenemy", "emergency")], prio=P_IMPORTANT, label="suspect found again")
             self.want_music("heat")
@@ -1151,9 +1152,12 @@ class Director:
         if hasattr(self, "music"):
             self.music.loop_low = pending  # the cooldown song goes round until the repair (or whatever ends it)
 
+    SEARCH_TALK = ("losing the suspect", "losing update")  # dispatch's talk while the suspect is being looked for
+
     def on_reported_spot(self):
         """A patrol cop has spotted a reported vehicle (a crime report, or a car that escaped and was not repaired): the
         chase starts at once, and the cop says he found a wanted suspect, not that he is stopping a driver."""
+        self.chatter.cancel_labels(self.SEARCH_TALK)  # the search is over: found
         if not self.in_pursuit:
             self.on_pursuit_start()
         self.reported_spot = True
@@ -1201,6 +1205,7 @@ class Director:
     def on_repair_cancelled(self):
         """A cop spotted the car again: a new pursuit (its start resets the rest)."""
         self._set_repair(False)
+        self.chatter.cancel_labels(self.SEARCH_TALK)
 
     def on_repair_ended(self):
         """The car was left for a mission: the escape neither completes nor is undone; the music stops."""
