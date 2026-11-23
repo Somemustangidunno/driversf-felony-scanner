@@ -791,6 +791,7 @@ class Director:
         self.stop_acked = False  # dispatch has acknowledged a traffic stop
         self.stop_warned = 0.0  # when a cop last warned the driver (a traffic stop): "he is pulling over" follows if the car slows
         self.stop_fine = False
+        self.slow_since: float | None = None  # since when the car has been slow with cops about
         self.rammed_at = -1e9  # the last time the suspect rammed a cop in the warning phase
         self.st: dict | None = None  # the last "[Scanner] state" line, as numbers
         self.wrecks: collections.deque = collections.deque(maxlen=4)
@@ -895,8 +896,12 @@ class Director:
         self._begin()
 
     # -- the warning phase: a traffic stop
-    def _traffic_stop(self, rammed: bool) -> None:
-        steps = [Step("self", "trafficstoprammed" if rammed else "trafficstopspeeding", "static" if rammed else None)]
+    def _traffic_stop(self, rammed: bool, model: str | None = None) -> None:
+        if model in ("", "0"):
+            model = None
+        if model is None and len(self.chatter.active) == 1:
+            model = self.chatter.active[0]  # one cop is stopping him: it is he who speaks
+        steps = [Step("self", "trafficstoprammed" if rammed else "trafficstopspeeding", "static" if rammed else None, model=model)]
         slow = self.st is not None and self.st["speed"] < 15
         if not rammed and slow and random.random() < 0.6:  # the cop's loudspeaker first: only to a car that could still pull over
             steps.insert(0, Step("self", "bullhorn/closetoenemy"))
@@ -1000,7 +1005,7 @@ class Director:
     def on_low_hp(self, model, damage):
         self.touch(model)
         if self.begun:
-            self.say("damaged", 45, [Step("other", "damagedcheckin"), Step("self", "damaged", "static", model=model)], label="damaged check-in")
+            self.say("damaged", 45, [Step("other", "damagedcheckin"), Step("self", "damaged", model=model)], label="damaged check-in")
 
     def on_cop_wrecked(self, model):
         self.touch(model)
@@ -1033,7 +1038,7 @@ class Director:
             if not self.begun:  # a cop who is stopping him
                 if resp == "player" and force >= self.RAM_FORCE:
                     self.rammed_at = now()
-                    self._traffic_stop(True)
+                    self._traffic_stop(True, d.get("model"))
                     self.stop_acked = True
             elif resp == "player":
                 where = d.get("dir", "")  # which side of the cop was hit (the game's positions), "" when unknown
@@ -1045,7 +1050,8 @@ class Director:
             elif self.chatter.kinds.get(d.get("model", "")) == "rhino":
                 self.say("rhinohit", 6, [Step("rhino", "rhinohit")], prio=P_IMPORTANT, age=4, label="rhino hit the suspect")
             else:
-                self.say("copram", 6, [Step("self", "rammedenemy")], prio=P_IMPORTANT, age=4, label="suspect hit by a cop")
+                cop = d.get("model") if d.get("model") not in ("", "0") else None  # the cop who hit him is the one who says it
+                self.say("copram", 6, [Step("self", "rammedenemy", model=cop)], prio=P_IMPORTANT, age=4, label="suspect hit by a cop")
         elif with_ == "traffic" and self.begun and resp == "player":
             self.say("hittraffic", 10, [Step("self", "hittraffic")], age=5, label="suspect hit traffic")
         elif with_ == "roadblock" and self.begun:
@@ -1139,7 +1145,11 @@ class Director:
         if not self.in_pursuit:
             return
         self._damage_step(before, self.st["damage"], t)
-        if not self.begun and not self.stop_fine and self.stop_warned and 2 < t - self.stop_warned < 30 and speed < 8 and chasers:
+        self.slow_since = (self.slow_since or t) if (speed < 8 and chasers) else None
+        if self.stop_fine and speed >= 14:  # driving away: he is not pulling over
+            self.chatter.cancel_labels(("driver pulling over",))
+            self.stop_fine = False
+        if not self.begun and not self.stop_fine and self.stop_warned and 2 < t - self.stop_warned < 30 and self.slow_since and t - self.slow_since >= 1.5:
             self.stop_fine = True  # the warned driver slows down: the cop reports it
             self.say("fine", 10, [Step("self", "fine")], prio=P_EVENT, age=8, label="driver pulling over")
         rb = self.st["rb"]

@@ -52,6 +52,15 @@ RULES = {
 }
 
 
+# Lines that talk about more than one suspect or vehicle ("multiple parties", "suspects", "vehicles in view") in the actions where a
+# unit speaks about THE suspect. Tagged "multi": the game has one suspect, so they are never asked for.
+MULTI = r"\bmultiple\b|\bseveral\b|\bparties\b|\bsuspects\b|\bvehicles\b|\bcars\b|\bbunch of\b|\btwo (?:cars|vehicles|suspects|parties)\b"
+MULTI_ACTIONS = (
+    "trafficstopspeeding trafficstoprammed pursuitstartwanted pursuitstartranaway foundenemy rammed rammedenemy closetoenemy enemycrashed "
+    "onscene responding aggressive passive losing busting bustevaded fine arrest identify lost"
+).split()
+
+
 def main() -> None:
     index = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "lines_index.jsonl"
     out = HERE / "lines_tags.json"
@@ -64,6 +73,8 @@ def main() -> None:
             continue
         action = row["f"].split("/")[1]
         found = [t for t, rx in RULES.get(action, {}).items() if re.search(rx, row.get("t", ""), re.I)]
+        if action in MULTI_ACTIONS and re.search(MULTI, row.get("t", ""), re.I):
+            found.append("multi")
         if found:
             tags[row["f"]] = found
             for t in found:
