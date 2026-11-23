@@ -1,0 +1,10 @@
+[Scanner] alive
+SHOULD START GETAWAY FROM REPORTED OFFENDER CAUSING CRIMES
+Presence set to Trying To Lose The Cops
+[Scanner] unit model=280 kind=base
+[Scanner] escape undone score=3200 reward=6400
+getawaysettings changed to Heat3
+[Scanner] state heat=3 speed=30.0 damage=0.40 chasers=1 nearest=40 heading=0.00 rb=-1 cut=0
+event
+#wait 20
+[Scanner] alive

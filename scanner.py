@@ -136,7 +136,7 @@ PATTERNS = [
     (re.compile(r"\[Scanner\] cutscene on"), "cutscene_on"),
     (re.compile(r"\[Scanner\] cutscene off"), "cutscene_off"),
     (re.compile(r"\[Scanner\] fine paid"), "fine_paid"),
-    (re.compile(r"SHOULD START GETAWAY FROM SPOTTING REPORTED VEHICLE"), "reported_spot"),
+    (re.compile(r"SHOULD START GETAWAY FROM (?:SPOTTING REPORTED VEHICLE|REPORTED OFFENDER CAUSING CRIMES)"), "reported_spot"),
     (re.compile(r"\[Scanner\] repair needed"), "repair_needed"),
     (re.compile(r"\[Scanner\] repaired"), "repaired"),
     (re.compile(r"\[Scanner\] repair cancelled"), "repair_cancelled"),
@@ -476,7 +476,9 @@ class Music:
             return False
         state, song, snd = self.queued
         ch = self.channels[self.chan]
-        if ch.get_sound() is not snd:
+        # the queued song has started when the channel's queue slot is empty again and it still sounds (not `get_sound() is snd`:
+        # a folder with one song queues the song that is playing, which would look started at once, on every tick)
+        if ch.get_queue() is not None or not ch.get_busy():
             return False
         self.state, self.playing = state, (state, song)
         self.recent.append(song)
