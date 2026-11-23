@@ -120,6 +120,10 @@ PATTERNS = [
     (re.compile(r"MODEL ID: (\d+) DAMAGE LEVEL: ([\d.]+) FOLLOWING AT LOW HP"), "low_hp"),
     (re.compile(r"\[Scanner\] cop_wrecked model=(\d+)"), "cop_wrecked"),
     (re.compile(r"Cop dismissed: model (\d+)"), "dismissed"),
+    (re.compile(r"TRIED TO SPAWN ROADBLOCK"), "roadblock_try"),
+    (re.compile(r"TRIED SPAWNING BOTH RIGHT CARS"), "roadblock_layout"),
+    (re.compile(r"TRIED SPAWNING ALL CARS"), "roadblock_layout_all"),
+    (re.compile(r"NO ROADBLOCK"), "roadblock_none"),
     (re.compile(r"FELONY ROADBLOCK SPAWNED"), "roadblock"),
     (re.compile(r"\[Scanner\] state (.*)$"), "state"),
     (re.compile(r"\[Scanner\] collision (.*)$"), "collision"),
@@ -161,9 +165,10 @@ class Library:
     """Files of chatter_root/<profile>/<action>/, listed once. A file is not picked again until 60 others were, and the lines
     whose transcript matches the blacklist (the index of tools/index_lines.py) are never picked."""
 
-    def __init__(self, root: str, blocked: set[str] | None = None):
+    def __init__(self, root: str, blocked: set[str] | None = None, tags: dict[str, list[str]] | None = None):
         self.root = Path(root)
         self.blocked = blocked or set()
+        self.tags = tags or {}  # profile/action/file -> what situations it fits (tools/tag_lines.py)
         self.cache: dict[str, list[Path]] = {}
         self.recent: collections.deque = collections.deque(maxlen=60)
 
@@ -181,8 +186,16 @@ class Library:
     def has(self, profile: str, action: str) -> bool:
         return bool(self.files(profile, action))
 
-    def pick(self, profile: str, action: str) -> Path | None:
+    def pick(self, profile: str, action: str, want: tuple = ()) -> Path | None:
+        """A clip of a folder. A line the index tagged (RESTRICTED: it names spikes, an opening on one side ...) is played only
+        when `want` holds its tag; with tags in `want`, the lines that have one are the ones chosen when there are any."""
         files = self.files(profile, action)
+        if self.tags:
+            def tagged(f):
+                return [t for t in self.tags.get(f"{profile}/{action}/{f.name}", ()) if t in RESTRICTED]
+            files = [f for f in files if not tagged(f) or set(tagged(f)) <= set(want)]
+            hit = [f for f in files if tagged(f) and set(tagged(f)) & set(want)]
+            files = hit or files
         if not files:
             return None
         fresh = [f for f in files if f not in self.recent] or files
@@ -195,6 +208,17 @@ class Library:
             return sorted(p.name for p in self.root.iterdir() if p.is_dir() and re.fullmatch(prefix + r"\d+", p.name))
         except OSError:
             return []
+
+
+RESTRICTED = ("spikes", "request", "left", "right", "middle")  # tags of a line that fits only one situation
+
+
+def load_tags(cfg: dict, base: Path) -> dict[str, list[str]]:
+    path = base / "lines_tags.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 def load_blocked(cfg: dict, base: Path) -> set[str]:
@@ -437,8 +461,8 @@ class Step:
     """One radio transmission: who (voice), the folder (action), what plays before the line (pre: static or an emergency
     tone) and whether the unit gives its callsign first."""
 
-    def __init__(self, voice: str, action: str, pre: str | None = None, model: str | None = None, callsign: bool = False):
-        self.voice, self.action, self.pre, self.model, self.callsign = voice, action, pre, model, callsign
+    def __init__(self, voice: str, action: str, pre: str | None = None, model: str | None = None, callsign: bool = False, tags: tuple = ()):
+        self.voice, self.action, self.pre, self.model, self.callsign, self.tags = voice, action, pre, model, callsign, tags
 
 
 # Actions a unit voice is judged by when voices are given out: the profiles that have most of them are the ones used first.
@@ -568,7 +592,7 @@ class Chatter:
             return [c for c in (self.lib.pick("misc", "chirpgeneric"), self.lib.pick("misc", "static"), self.lib.pick("misc", "radiooff")) if c]
         line = voice = None
         for voice in self.candidates(step):
-            line = self.lib.pick(voice, step.action)
+            line = self.lib.pick(voice, step.action, step.tags)
             if line:
                 break
         if line is None:
@@ -670,6 +694,8 @@ class Director:
         self.rb_announced = False
         self.rb_min = 1e9  # the closest the player has come to the roadblock
         self.rb_resolved = True
+        self.rb_gap = ""  # where the roadblock has its opening: left | middle ("" when not known)
+        self.rb_outcome: bool | None = None  # what the game did when it last tried to build a roadblock (True: built)
         self.joins = 0  # units that joined the pursuit
         self.backup_asked: tuple[float, int] | None = None  # (when a unit asked for backup, the joins then)
         self.jam_end_said = True
@@ -886,9 +912,31 @@ class Director:
             self.say("crash", 15, [Step("self", "enemycrashed")], age=5, label="suspect crashed")
 
     # -- roadblocks
+    def on_roadblock_try(self):
+        """The game has tried to build a roadblock (the line comes after the result: the cars or "no roadblock"): a unit asks
+        for one and dispatch approves or denies it by what the game did."""
+        outcome, self.rb_outcome = self.rb_outcome, None
+        if outcome is None or not (self.in_pursuit and self.begun) or self.searching or self.heat < 3:
+            return
+        if not self.chatter.ready("rbrequest", 40):
+            return
+        answer = "dispatchacknowledgerequest" if outcome else "dispatchdenyrequest"
+        steps = [Step("self", "roadblockdeployed", tags=("request",)), Step("dispatch", answer)]
+        self.chatter.enqueue(steps, P_IMPORTANT, 10, "roadblock requested, " + ("approved" if outcome else "denied"))
+
+    def on_roadblock_layout(self):
+        self.rb_gap = "left"  # both right cars: the opening is on the left
+
+    def on_roadblock_layout_all(self):
+        self.rb_gap = "middle"
+
+    def on_roadblock_none(self):
+        self.rb_outcome, self.rb_gap = False, ""
+
     def on_roadblock(self):
         if not self.in_pursuit:
             return
+        self.rb_outcome = True
         self.rb_waiting, self.rb_announced, self.rb_resolved, self.rb_min = True, False, False, 1e9
         if not (self.st and self.st.get("rb", -1) >= 0):  # no distance in the log: said at once
             self._announce_roadblock()
@@ -897,7 +945,9 @@ class Director:
         if self.rb_announced:
             return
         self.rb_announced, self.rb_waiting = True, False
-        self.say("roadblock", 20, [Step(random.choice(["self", "dispatch"]), "roadblockdeployed")], prio=P_IMPORTANT, age=6, label="roadblock ahead")
+        tags = (self.rb_gap,) if self.rb_gap else ()
+        self.rb_gap = ""
+        self.say("roadblock", 20, [Step(random.choice(["self", "dispatch"]), "roadblockdeployed", tags=tags)], prio=P_IMPORTANT, age=6, label="roadblock ahead")
 
     def _roadblock_result(self, hit: bool) -> None:
         if self.rb_resolved:
@@ -1143,7 +1193,7 @@ def main() -> None:
     SPEED, DRY = args.speed, args.dry_run
     garage = [re.compile(p) for p in cfg.get("garage_patterns", [])]
     blocked = load_blocked(cfg, Path(args.config).resolve().parent)
-    lib = Library(cfg["chatter_root"], blocked)
+    lib = Library(cfg["chatter_root"], blocked, load_tags(cfg, Path(args.config).resolve().parent))
     audio = Audio(cfg)
     music = Music(cfg, audio)
     chatter = Chatter(cfg, lib, audio, music)

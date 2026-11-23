@@ -6,3 +6,4 @@ scanner.log
 .venv/
 __pycache__/
 lines_index.jsonl
+lines_tags.json
