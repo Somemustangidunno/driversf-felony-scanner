@@ -187,6 +187,7 @@ class Library:
         return bool(self.files(profile, action))
 
     def pick(self, profile: str, action: str, want: tuple = ()) -> Path | None:
+        want = tuple(w for w in want if w != "spikes")  # the game has no spike strips: never asked for
         """A clip of a folder. A line the index tagged (RESTRICTED: it names spikes, an opening on one side ...) is played only
         when `want` holds its tag; with tags in `want`, the lines that have one are the ones chosen when there are any."""
         files = self.files(profile, action)
