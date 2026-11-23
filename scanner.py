@@ -133,6 +133,7 @@ PATTERNS = [
     (re.compile(r"\[Scanner\] escaping stopped"), "escaping_stopped"),
     (re.compile(r"HEAT TABLE SEARCHING SET TO TRUE"), "escaping_started"),
     (re.compile(r"HEAT TABLE SEARCHING SET TO FALSE"), "escaping_stopped"),
+    (re.compile(r"SHOULD START GETAWAY FROM SPOTTING REPORTED VEHICLE"), "reported_spot"),
     (re.compile(r"\[Scanner\] repair needed"), "repair_needed"),
     (re.compile(r"\[Scanner\] repaired"), "repaired"),
     (re.compile(r"\[Scanner\] repair cancelled"), "repair_cancelled"),
@@ -701,6 +702,7 @@ class Director:
         self.escaped = False
         self.started_at = 0.0
         self.repair_pending = False  # escaped in a damaged car: the cops stay on the lookout until it is repaired
+        self.reported_spot = False  # a patrol cop recognised a reported vehicle: he found a wanted suspect, there is no traffic stop
         self.stop_acked = False  # dispatch has acknowledged a traffic stop
         self.stop_warned = 0.0  # when a cop last warned the driver (a traffic stop): "he is pulling over" follows if the car slows
         self.stop_fine = False
@@ -792,7 +794,8 @@ class Director:
         self.begun = True
         self.next_ambient = now() + 12
         self.want_music("intro")
-        steps = [Step("self", random.choice(["pursuitstartwanted", "pursuitstartranaway"]), pre="emergency")]
+        opening = "pursuitstartwanted" if self.reported_spot else random.choice(["pursuitstartwanted", "pursuitstartranaway"])
+        steps = [Step("self", opening, pre="emergency")]
         tier = "pursuitstartacknowledgehigh" if self.heat >= 4 else "pursuitstartacknowledgemed" if self.heat >= 2 else "pursuitstartacknowledge"
         steps.append(Step("dispatch", tier if self.chatter.lib.has("dispatch", tier) else "pursuitstartacknowledge"))
         self.say("start", 5, steps, prio=P_IMPORTANT, age=15, label="pursuit start")
@@ -1086,6 +1089,14 @@ class Director:
         if self.in_pursuit:
             self.say("regained", 10, [Step("self", "foundenemy", "emergency")], prio=P_IMPORTANT, label="suspect found again")
             self.want_music("heat")
+
+    def on_reported_spot(self):
+        """A patrol cop has spotted a reported vehicle (a crime report, or a car that escaped and was not repaired): the
+        chase starts at once, and the cop says he found a wanted suspect, not that he is stopping a driver."""
+        if not self.in_pursuit:
+            self.on_pursuit_start()
+        self.reported_spot = True
+        self._begin()
 
     def on_repair_needed(self):
         """The game says the escape was in a damaged car (it printed this just before the escape): until the car is repaired
