@@ -43,7 +43,7 @@ ACTIONS = (
     "dispatchcallspeeding dispatchcallstreetracing dispatchidletalk dispatchmultipleunitsdownacknowledge dispbreakaway "
     "donotdisengage enemycrashed foundenemy heat2 heat3 heat4 heat5 heat5acknowledge heat5argue heat5reassure heat6 hittraffic "
     "identify idletalk losing losingupdate lost lostacknowledge multipleunitsdown onscene passive pursuitstartacknowledge "
-    "pursuitstartranaway pursuitstartwanted bustevaded callrequestdescription dispatchcallunknowndescription pursuitstartacknowledgehigh pursuitstartacknowledgemed backuponscene denyrequest denybackupacknowledge stuntjump stuntroll stuntspin dispatchjammerend denybackup quadrant rammed rammedenemy requestbackup requestdisengage requestsitrep responding "
+    "pursuitstartranaway pursuitstartwanted fine bullhorn/arrest bullhorn/closetoenemy bustevaded callrequestdescription dispatchcallunknowndescription pursuitstartacknowledgehigh pursuitstartacknowledgemed backuponscene denyrequest denybackupacknowledge stuntjump stuntroll stuntspin dispatchjammerend denybackup quadrant rammed rammedenemy requestbackup requestdisengage requestsitrep responding "
     "rhinohit roadblockdeployed roadblockhit roadblockmissed sitrep trafficstoprammed trafficstopspeeding unitrequest wreck"
 ).split()
 
@@ -684,6 +684,8 @@ class Director:
         self.escaped = False
         self.started_at = 0.0
         self.stop_acked = False  # dispatch has acknowledged a traffic stop
+        self.stop_warned = 0.0  # when a cop last warned the driver (a traffic stop): "he is pulling over" follows if the car slows
+        self.stop_fine = False
         self.rammed_at = -1e9  # the last time the suspect rammed a cop in the warning phase
         self.st: dict | None = None  # the last "[Scanner] state" line, as numbers
         self.wrecks: collections.deque = collections.deque(maxlen=4)
@@ -786,6 +788,9 @@ class Director:
     # -- the warning phase: a traffic stop
     def _traffic_stop(self, rammed: bool) -> None:
         steps = [Step("self", "trafficstoprammed" if rammed else "trafficstopspeeding", "static" if rammed else None)]
+        if not rammed and random.random() < 0.6:  # the cop's loudspeaker first
+            steps.insert(0, Step("self", "bullhorn/closetoenemy"))
+        self.stop_warned, self.stop_fine = now(), False
         if not self.stop_acked:  # dispatch answers the first stop only
             steps.append(Step("dispatch", "dispatchacknowledgerequest"))
         self.say("trafficstop_ram" if rammed else "trafficstop", 12 if rammed else 20, steps, prio=P_EVENT, label="traffic stop (rammed)" if rammed else "traffic stop")
@@ -1010,6 +1015,9 @@ class Director:
         if not self.in_pursuit:
             return
         self._damage_step(before, self.st["damage"], t)
+        if not self.begun and not self.stop_fine and self.stop_warned and 2 < t - self.stop_warned < 30 and speed < 8 and chasers:
+            self.stop_fine = True  # the warned driver slows down: the cop reports it
+            self.say("fine", 10, [Step("self", "fine")], prio=P_EVENT, age=8, label="driver pulling over")
         rb = self.st["rb"]
         if rb >= 0:
             if self.rb_waiting and rb < 260:
@@ -1022,7 +1030,8 @@ class Director:
             self.stopped_since = self.stopped_since or t
             if t - self.stopped_since > 3 and not self.stop_said:
                 self.stop_said = True
-                self.say("stopped", 15, [Step("self", "busting")], prio=P_EVENT, label="suspect stopped")
+                action = "bullhorn/arrest" if random.random() < 0.5 else "busting"
+                self.say("stopped", 15, [Step("self", action)], prio=P_EVENT, label="suspect stopped")
         elif speed >= 6:
             if self.stop_said and self.begun and not self.searching:  # got away from the cops closing in
                 self.say("bustevaded", 20, [Step("self", "bustevaded")], prio=P_EVENT, age=8, label="suspect evaded the bust")
@@ -1031,7 +1040,8 @@ class Director:
             if 0 <= nearest < 25:
                 self.near_since = self.near_since or t
                 if t - self.near_since > 4:
-                    self.say("close", 25, [Step("self", "closetoenemy")], label="cop close to the suspect")
+                    action = "bullhorn/closetoenemy" if random.random() < 0.25 else "closetoenemy"
+                    self.say("close", 25, [Step("self", action)], label="cop close to the suspect")
             else:
                 self.near_since = None
             if nearest > 150:
