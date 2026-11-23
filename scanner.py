@@ -748,6 +748,7 @@ class Director:
         self.escaped = False
         self.started_at = 0.0
         self._set_repair(False)  # escaped in a damaged car: the cops stay on the lookout until it is repaired
+        self.feds_here = False  # an interceptor or a SWAT truck is in this pursuit
         self.hit_said: dict[str, float] = {}  # unit model -> when it last reported being hit
         self.fine_paid = False  # the "escaped" prompt that follows is a paid fine
         self.reported_spot = False  # a patrol cop recognised a reported vehicle: he found a wanted suspect, there is no traffic stop
@@ -899,6 +900,8 @@ class Director:
         """A level change: the commander's or dispatch's report (dispatch brings the state units in at 2 to 4); at 5 the
         federal takeover: the federal report, the patrol units comply, or argue, are reassured and then comply."""
         if n == 5:
+            if self.feds_here:
+                return  # the feds are in the pursuit already (a fast car draws them from level 1): there is nothing to take over
             steps = [Step("fed", "heat5", "emergency")]
             if random.random() < 0.5:
                 steps.append(Step("other", "heat5acknowledge"))
@@ -920,6 +923,8 @@ class Director:
         voices, the Corvette and the patrol cars the patrol ones."""
         if d.get("model") and d.get("kind"):
             self.chatter.kinds[d["model"]] = d["kind"]
+            if d["kind"] in ("interceptor", "swat"):
+                self.feds_here = True
 
     def on_stunt(self, d: dict):
         """The suspect's car jumped or spun (the game's velocity and heading): a unit says it."""
