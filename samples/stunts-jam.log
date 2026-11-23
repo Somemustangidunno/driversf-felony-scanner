@@ -1,0 +1,16 @@
+[Scanner] alive
+Presence set to Trying To Lose The Cops
+getawaysettings changed to Heat3
+[Scanner] unit model=265 kind=corvette
+[Scanner] unit model=900 kind=interceptor
+Chaser joined: model 265
+Chaser joined: model 900
+#wait 5
+[Scanner] stunt kind=jump
+#wait 8
+[Scanner] stunt kind=spin
+#wait 30
+getawaysettings changed to Heat5
+#wait 20
+[Scanner] state heat=5 speed=60 damage=0.2 chasers=2 nearest=200 heading=1 rb=-1 cut=0
+#wait 40

@@ -43,7 +43,7 @@ ACTIONS = (
     "dispatchcallspeeding dispatchcallstreetracing dispatchidletalk dispatchmultipleunitsdownacknowledge dispbreakaway "
     "donotdisengage enemycrashed foundenemy heat2 heat3 heat4 heat5 heat5acknowledge heat5argue heat5reassure heat6 hittraffic "
     "identify idletalk losing losingupdate lost lostacknowledge multipleunitsdown onscene passive pursuitstartacknowledge "
-    "pursuitstartranaway pursuitstartwanted quadrant rammed rammedenemy requestbackup requestdisengage requestsitrep responding "
+    "pursuitstartranaway pursuitstartwanted stuntjump stuntroll stuntspin dispatchjammerend denybackup quadrant rammed rammedenemy requestbackup requestdisengage requestsitrep responding "
     "roadblockdeployed roadblockhit roadblockmissed sitrep trafficstoprammed trafficstopspeeding unitrequest wreck"
 ).split()
 
@@ -123,6 +123,8 @@ PATTERNS = [
     (re.compile(r"FELONY ROADBLOCK SPAWNED"), "roadblock"),
     (re.compile(r"\[Scanner\] state (.*)$"), "state"),
     (re.compile(r"\[Scanner\] collision (.*)$"), "collision"),
+    (re.compile(r"\[Scanner\] unit (.*)$"), "unit"),
+    (re.compile(r"\[Scanner\] stunt (.*)$"), "stunt"),
     (re.compile(r"\[Scanner\] escaping started"), "escaping_started"),
     (re.compile(r"\[Scanner\] escaping stopped"), "escaping_stopped"),
     (re.compile(r"HEAT TABLE SEARCHING SET TO TRUE"), "escaping_started"),
@@ -143,7 +145,7 @@ def parse(line: str, garage: list) -> tuple[str, tuple] | None:
     for rx, name in PATTERNS:
         m = rx.search(line)
         if m:
-            if name in ("state", "collision"):
+            if name in ("state", "collision", "unit", "stunt"):
                 return name, (fields(m.group(1)),)
             return name, m.groups()
     for rx in garage:
@@ -462,6 +464,10 @@ class Chatter:
         self.cops = cops
         self.wide = [c for c in cops if score[c] >= best - 2] or cops  # the voices with the widest coverage
         self.feds = lib.profiles("fed")
+        self.kinds: dict[str, str] = {}  # model id -> corvette | swat | interceptor | regular | base (from the game)
+        self.fed_units: dict[str, str] = {}
+        self.heat = 0
+        self.jam_until = 0.0  # comms are jammed: every unit plays static
         self.busy = False  # a sequence is being played (or its gap is running)
         self.current: dict | None = None
         self.generation = 0  # raised when a pursuit ends: older queued lines are dropped
@@ -470,6 +476,15 @@ class Chatter:
     def unit_voice(self, model: str | None) -> str:
         if model is None and self.active:
             model = random.choice(self.active)
+        # from felony level 5 only the federal voices talk; an interceptor or SWAT truck is always federal, the Corvette and the
+        # patrol cars keep the patrol voices
+        if self.feds and (self.heat >= 5 or self.kinds.get(model or "") in ("interceptor", "swat")):
+            if model is None:
+                return random.choice(self.feds)
+            if model not in self.fed_units:
+                free = [f for f in self.feds if f not in self.fed_units.values()] or self.feds
+                self.fed_units[model] = random.choice(free)
+            return self.fed_units[model]
         if model is None:
             return random.choice(self.wide) if self.wide else "dispatch"
         if model not in self.units:
@@ -479,17 +494,25 @@ class Chatter:
         return self.units[model]
 
     def candidates(self, step: Step) -> list[str]:
+        out = self._candidates(step)
+        if step.action.startswith("heat5") and step.voice in ("self", "other"):  # only the patrol cops 1 to 3 have these answers
+            out += [c for c in self.cops if c not in out]
+        return out
+
+    def _candidates(self, step: Step) -> list[str]:
         """The voices to try for a line, best first: the unit's own, then the others that have the folder."""
         v = step.voice
         if v == "self":
             mine = self.unit_voice(step.model)
-            rest = [c for c in self.cops if c != mine]
+            pool = self.feds if mine in self.feds else self.cops
+            rest = [c for c in pool if c != mine]
             random.shuffle(rest)
             return [mine, *rest]
         if v == "other":
             mine = self.unit_voice(step.model) if step.model else None
             others = [self.unit_voice(m) for m in self.active if self.unit_voice(m) != mine]
-            rest = [c for c in self.cops if c != mine and c not in others]
+            pool = self.feds if self.heat >= 5 and self.feds else self.cops
+            rest = [c for c in pool if c != mine and c not in others]
             random.shuffle(rest)
             random.shuffle(others)
             return [*others, *rest, *([mine] if mine else [])]
@@ -500,6 +523,10 @@ class Chatter:
             random.shuffle(feds)
             return [*feds, "cross"]
         return [v]
+
+    def can(self, steps: list[Step]) -> bool:
+        """Every step of a chain has a recording from a voice that may say it now (federal voices have fewer lines)."""
+        return all(any(self.lib.has(v, st.action) for v in self.candidates(st)) for st in steps)
 
     # -- queue
     def ready(self, key: str, seconds: float) -> bool:
@@ -537,6 +564,8 @@ class Chatter:
 
     # -- playback
     def _clips(self, step: Step) -> list[Path]:
+        if now() < self.jam_until and step.voice != "dispatch":  # comms down: only static
+            return [c for c in (self.lib.pick("misc", "chirpgeneric"), self.lib.pick("misc", "static"), self.lib.pick("misc", "radiooff")) if c]
         line = voice = None
         for voice in self.candidates(step):
             line = self.lib.pick(voice, step.action)
@@ -641,6 +670,13 @@ class Director:
         self.rb_announced = False
         self.rb_min = 1e9  # the closest the player has come to the roadblock
         self.rb_resolved = True
+        self.joins = 0  # units that joined the pursuit
+        self.backup_asked: tuple[float, int] | None = None  # (when a unit asked for backup, the joins then)
+        self.jam_end_said = True
+        self.chatter.heat = 0
+        self.chatter.kinds.clear()
+        self.chatter.fed_units.clear()
+        self.chatter.jam_until = 0.0
 
     # -- helpers
     def say(self, key, cool, steps, prio=P_EVENT, age=10.0, label=""):
@@ -739,6 +775,7 @@ class Director:
         if not self.in_pursuit:
             self.on_pursuit_start()
         old, self.heat = self.heat, n
+        self.chatter.heat = n
         began = self._begin()  # (the music then is the intro)
         if n == old and not began:
             return
@@ -771,7 +808,22 @@ class Director:
         self.say(f"heat{n}", 3, steps, prio=P_CRITICAL if n == 5 else P_IMPORTANT, age=15, label=label)
 
     # -- units
+    def on_unit(self, d: dict):
+        """What kind of car a chasing model is (the game's list of police cars): interceptors and SWAT trucks use the federal
+        voices, the Corvette and the patrol cars the patrol ones."""
+        if d.get("model") and d.get("kind"):
+            self.chatter.kinds[d["model"]] = d["kind"]
+
+    def on_stunt(self, d: dict):
+        """The suspect's car jumped or spun (the game's velocity and heading): a unit says it."""
+        if not (self.in_pursuit and self.begun) or self.searching:
+            return
+        kind = d.get("kind")
+        if kind in ("jump", "roll", "spin"):
+            self.say("stunt" + kind, 12, [Step("self", "stunt" + kind)], prio=P_EVENT, age=9, label="suspect stunt: " + kind)
+
     def on_chaser_joined(self, model):
+        self.joins += 1
         self.touch(model)
         if not self.begun and now() - self.started_at > 25:  # the chase has gone on without a level or a "resisting" line
             self._begin()
@@ -954,6 +1006,15 @@ class Director:
     # -- time-driven talk
     def tick(self, game_running: bool) -> None:
         t = now()
+        if self.backup_asked and t - self.backup_asked[0] > 6:  # dispatch answers by what the game did
+            _, joins = self.backup_asked
+            self.backup_asked = None
+            if self.in_pursuit:
+                reply = "backupontheway" if self.joins > joins else "denybackup"
+                self.say("backupreply", 10, [Step("dispatch", reply)], prio=P_AMBIENT, age=8, label="backup " + ("approved" if reply == "backupontheway" else "denied"))
+        if self.in_pursuit and self.begun and not self.jam_end_said and t >= self.chatter.jam_until:
+            self.jam_end_said = True
+            self.chatter.enqueue([Step("dispatch", "dispatchjammerend")], P_IMPORTANT, 8, "comms back")
         if self.in_pursuit and self.searching and t >= self.next_losing_update:
             self.next_losing_update = t + random.uniform(20, 35)
             self.say("losingupdate", 15, [Step("dispatch", "losingupdate")], label="losing update")
@@ -982,15 +1043,23 @@ class Director:
                 (1, "amb_pass", 40, [Step("self", "passive"), Step("other", "acknowledgegeneral")], "cops hold back"),
             ]
         if far:
-            pool += [(3, "amb_backup", 45, [Step("self", "requestbackup"), Step("dispatch", "backupontheway")], "backup requested")]
+            if self.backup_asked is None:
+                pool += [(3, "amb_backup", 45, [Step("self", "requestbackup")], "backup requested")]
         if st["speed"] > 40 or st["damage"] > 0.4:
             pool += [(3, "amb_sitrep", 45, [Step("dispatch", "requestsitrep"), Step("self", "sitrep")], "situation report")]
+        if self.heat >= 3 and t - self.started_at > 45 and self.jam_end_said and random.random() < 0.12 and self.chatter.cool.get("jam", 0) <= t:
+            self.chatter.cool["jam"] = t + 150  # a few seconds of jammed comms: every unit plays static
+            self.chatter.jam_until, self.jam_end_said = t + random.uniform(4, 8), False
+            say_log("comms jammed")
+            return
         if t - self.started_at > 60 and self.heat >= 3:
             pool += [(1, "amb_pull", 90, [Step("self", "requestdisengage"), Step("cross", "donotdisengage")], "cop asks to drop back")]
-        ready = [p for p in pool if self.chatter.cool.get(p[1], 0) <= t]
+        ready = [p for p in pool if self.chatter.cool.get(p[1], 0) <= t and self.chatter.can(p[3])]
         if not ready:
             return
         w, key, cool, steps, label = random.choices(ready, weights=[p[0] for p in ready])[0]
+        if key == "amb_backup":
+            self.backup_asked = (t, self.joins)
         self.say(key, cool * self.cfg["ambient_cooldown_scale"], steps, prio=P_AMBIENT, label=label)
 
     def _idle(self) -> None:
@@ -1104,7 +1173,7 @@ def main() -> None:
             continue
         ev = parse(line, garage)
         if ev:
-            say_log("event:", ev[0], *(ev[1] if ev[0] not in ("state", "collision") else (ev[1][0],)))
+            say_log("event:", ev[0], *(ev[1] if ev[0] not in ("state", "collision", "unit", "stunt") else (ev[1][0],)))
             director.handle(*ev)
     if args.replay:
         nap(30)
