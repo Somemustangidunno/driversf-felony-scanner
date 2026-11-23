@@ -782,6 +782,8 @@ class Director:
         self._set_repair(False)  # escaped in a damaged car: the cops stay on the lookout until it is repaired
         if not hasattr(self, "cut_events"):
             self.cut_events = False  # the game reports cutscenes as they start and end (else only the state line says): kept across pursuits
+            self.in_cutscene = False
+            self.spotted_until = 0.0
         self.feds_here = False  # an interceptor or a SWAT truck is in this pursuit
         self.hit_said: dict[str, float] = {}  # unit model -> when it last reported being hit
         self.fine_paid = False  # the "escaped" prompt that follows is a paid fine
@@ -865,6 +867,8 @@ class Director:
         self.chatter.cancel_labels(self.SEARCH_TALK)  # a new pursuit: the old search talk is out of date
         self._reset_pursuit()
         self.in_pursuit, self.started_at = True, now()
+        self.spotted_until = now() + self.SPOTTED_SECONDS  # the opening sequence: nothing below critical is said until it is over
+        self._update_hold()
         self.next_ambient = now() + 12
         self.chatter.units.clear()
         self.chatter.active.clear()
@@ -909,7 +913,7 @@ class Director:
         suspect rammed him, the speeding ones in any other case (speeding included)."""
         if not self.in_pursuit or self.begun:
             return
-        self._traffic_stop(now() - self.rammed_at < 15)
+        self._traffic_stop(now() - self.rammed_at < self.RAM_WINDOW)
         self.stop_acked = True
 
     # -- felony level
@@ -1014,6 +1018,8 @@ class Director:
 
     # -- collisions
     HIT_COOLDOWN = 20.0  # s between two hit reports of one unit
+    RAM_FORCE = 2500.0  # a hit on a cop that is stopping the driver counts as a ram from this force (a scrape of 200 to 1300 does not)
+    RAM_WINDOW = 6.0  # s a ram counts for the cop's warning line
 
     def on_collision(self, d: dict):
         """A collision of the player's car (the game's own callback): with a cop (who hit whom), traffic, a roadblock car."""
@@ -1025,7 +1031,7 @@ class Director:
             self.last_hit = now()
         if with_ == "cop":
             if not self.begun:  # a cop who is stopping him
-                if resp == "player":
+                if resp == "player" and force >= self.RAM_FORCE:
                     self.rammed_at = now()
                     self._traffic_stop(True)
                     self.stop_acked = True
@@ -1222,13 +1228,23 @@ class Director:
     def on_busting_stopped(self):
         pass
 
+    SPOTTED_SECONDS = 6.0  # the slow-motion sequence that opens a chase (the game does not report it as a cutscene)
+
+    def _update_hold(self) -> None:
+        """Talk below critical priority waits while a cutscene runs or the opening sequence of a chase is on."""
+        want = self.in_cutscene or now() < self.spotted_until
+        if want != self.chatter.hold:
+            self.chatter.set_hold(want)
+
     def on_cutscene_on(self):
-        """The game says a cutscene started (the patrol cop's spotted sequence ...): nothing is said, what is queued waits."""
+        """The game says a cutscene started: nothing is said, what is queued waits."""
         self.cut_events = True
-        self.chatter.set_hold(True)
+        self.in_cutscene = True
+        self._update_hold()
 
     def on_cutscene_off(self):
-        self.chatter.set_hold(False)
+        self.in_cutscene = False
+        self._update_hold()
 
     def on_fine_paid(self):
         """The fine of a traffic stop was paid (the game prints it just before its "escaped" prompt): the stop is over, nobody
@@ -1313,7 +1329,10 @@ class Director:
     def tick(self, game_running: bool) -> None:
         t = now()
         if self.chatter.hold and t - self.chatter.hold_since > 90:  # a cutscene does not last this long: its end was missed
+            self.in_cutscene, self.spotted_until = False, 0.0
             self.chatter.set_hold(False)
+        elif self.chatter.hold and not self.in_cutscene and t >= self.spotted_until:
+            self._update_hold()
         if self.backup_asked and t - self.backup_asked[0] > 6:  # dispatch answers by what the game did
             _, joins = self.backup_asked
             self.backup_asked = None
