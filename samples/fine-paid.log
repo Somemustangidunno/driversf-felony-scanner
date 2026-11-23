@@ -1,0 +1,7 @@
+[Scanner] alive
+Presence set to Trying To Lose The Cops
+[Scanner] chaser_warning
+[Scanner] fine paid
+SHOW ESCAPED PROMPT
+#wait 5
+[Scanner] alive

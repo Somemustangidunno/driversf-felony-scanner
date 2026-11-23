@@ -133,6 +133,7 @@ PATTERNS = [
     (re.compile(r"\[Scanner\] escaping stopped"), "escaping_stopped"),
     (re.compile(r"HEAT TABLE SEARCHING SET TO TRUE"), "escaping_started"),
     (re.compile(r"HEAT TABLE SEARCHING SET TO FALSE"), "escaping_stopped"),
+    (re.compile(r"\[Scanner\] fine paid"), "fine_paid"),
     (re.compile(r"SHOULD START GETAWAY FROM SPOTTING REPORTED VEHICLE"), "reported_spot"),
     (re.compile(r"\[Scanner\] repair needed"), "repair_needed"),
     (re.compile(r"\[Scanner\] repaired"), "repaired"),
@@ -738,6 +739,7 @@ class Director:
         self.escaped = False
         self.started_at = 0.0
         self._set_repair(False)  # escaped in a damaged car: the cops stay on the lookout until it is repaired
+        self.fine_paid = False  # the "escaped" prompt that follows is a paid fine
         self.reported_spot = False  # a patrol cop recognised a reported vehicle: he found a wanted suspect, there is no traffic stop
         self.stop_acked = False  # dispatch has acknowledged a traffic stop
         self.stop_warned = 0.0  # when a cop last warned the driver (a traffic stop): "he is pulling over" follows if the car slows
@@ -1144,9 +1146,19 @@ class Director:
         the suspect is not fully lost."""
         self._set_repair(True)
 
+    def on_fine_paid(self):
+        """The fine of a traffic stop was paid (the game prints it just before its "escaped" prompt): the stop is over, nobody
+        was lost: no lines and no cooldown music."""
+        self.fine_paid = True
+
     def on_escaped(self):
         self.in_pursuit, self.searching = False, False
         self.quiet()
+        if self.fine_paid:
+            self.fine_paid = False
+            self._set_repair(False)
+            self.want_music("idle")
+            return
         if self.repair_pending:  # still reported: the cooldown music goes on and dispatch keeps up the search updates
             self.escaped = False
             self.next_losing_update = now() + random.uniform(18, 30)
