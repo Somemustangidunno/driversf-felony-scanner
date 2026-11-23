@@ -327,6 +327,8 @@ class Music:
         self.sounds: collections.OrderedDict = collections.OrderedDict()
         self.channels = [audio.pg.mixer.Channel(1), audio.pg.mixer.Channel(2)] if not DRY else []
         self.chan = 0  # the channel the music plays on
+        self.silence = None if DRY else audio.pg.mixer.Sound(buffer=bytes(4096))  # replaces a retired channel's queued song
+        self.retired = [0.0, 0.0]  # per channel: when a fade-out is over (anything still sounding then is stopped)
         self.playing: tuple[str, Path] | None = None  # (state, song) now playing
         self.queued: tuple[str, Path, object] | None = None  # (state, song, Sound) queued on the channel
         self.sent_volume = -1.0
@@ -387,15 +389,23 @@ class Music:
         if DRY:
             self.current_end = now() + 25
             return
-        old = self.channels[self.chan]
+        old_index = self.chan
         self.chan = 1 - self.chan
         new = self.channels[self.chan]
         self.sent_volume = self._volume()
         new.set_volume(self.sent_volume)
         new.play(self._sound(song))
-        if old.get_busy():
-            old.fadeout(120)
+        self._retire(old_index, 120)
         self._queue_next()
+
+    def _retire(self, index: int, ms: int) -> None:
+        """Fade a channel out for good. The song queued on it would start the moment the fade ends (a pursuit song playing
+        over the cooldown), so a short silence takes its place in the queue, and tick() stops what still sounds afterwards."""
+        ch = self.channels[index]
+        if ch.get_busy():
+            ch.queue(self.silence)
+            ch.fadeout(ms)
+            self.retired[index] = now() + ms / 1000 + 0.4
 
     def _queue_next(self) -> None:
         """Queue the song that follows the one playing on the channel."""
@@ -416,9 +426,8 @@ class Music:
     def _stop(self) -> None:
         self.playing, self.queued = None, None
         if not DRY:
-            for c in self.channels:
-                if c.get_busy():
-                    c.fadeout(600)
+            for i in (0, 1):
+                self._retire(i, 600)
         self.current_end = 0.0
 
     def _switched(self) -> bool:
@@ -447,6 +456,11 @@ class Music:
         elif self.state != "idle":
             if not self._switched() and not self.channels[self.chan].get_busy():
                 self.state, self.playing, self.queued = "idle", None, None  # a song that plays once is over
+        if not DRY:
+            for i in (0, 1):  # a channel that is no longer the music's must be silent once its fade is over
+                if (i != self.chan or self.state == "idle") and self.retired[i] and now() > self.retired[i]:
+                    self.retired[i] = 0.0
+                    self.channels[i].stop()
         target = self.cfg["duck_volume"] if self.duck else 1.0
         self.level += max(-0.04, min(0.04, target - self.level))
         if not DRY and self.state != "idle":
