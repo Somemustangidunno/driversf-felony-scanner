@@ -1,0 +1,7 @@
+[Scanner] alive
+Presence set to Trying To Lose The Cops
+[Scanner] unit model=267 kind=base
+CHASER WARNING
+[Scanner] collision with=cop resp=player force=7022 model=267 dir=rear
+#wait 15
+[Scanner] alive

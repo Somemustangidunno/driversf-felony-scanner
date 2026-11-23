@@ -863,9 +863,12 @@ class Director:
         if not rammed and slow and random.random() < 0.6:  # the cop's loudspeaker first: only to a car that could still pull over
             steps.insert(0, Step("self", "bullhorn/closetoenemy"))
         self.stop_warned, self.stop_fine = now(), False
+        if rammed:  # the warning line (speeding) that started a moment ago is the wrong one now: the ram replaces it
+            self.chatter.cancel_labels(("traffic stop",))
         if not self.stop_acked:  # dispatch answers the first stop only
             steps.append(Step("dispatch", "dispatchacknowledgerequest"))
-        self.say("trafficstop_ram" if rammed else "trafficstop", 12 if rammed else 20, steps, prio=P_EVENT, label="traffic stop (rammed)" if rammed else "traffic stop")
+        self.say("trafficstop_ram" if rammed else "trafficstop", 12 if rammed else 20, steps, prio=P_EVENT, age=20 if rammed else 10,
+                 label="traffic stop (rammed)" if rammed else "traffic stop")
 
     def on_chaser_warning(self):
         """A cop's siren before the chase: a traffic stop. His lines are the traffic stop ones: the rammed ones when the
