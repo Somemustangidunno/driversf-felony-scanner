@@ -1095,8 +1095,9 @@ class Director:
     def on_escaped(self):
         self.in_pursuit, self.searching = False, False
         self.quiet()
-        if self.repair_pending:  # still reported: the cooldown music goes on, nothing is said yet
+        if self.repair_pending:  # still reported: the cooldown music goes on and dispatch keeps up the search updates
             self.escaped = False
+            self.next_losing_update = now() + random.uniform(18, 30)
             self.want_music("cooldown_low")
             return
         self.escaped = True
@@ -1167,7 +1168,7 @@ class Director:
         if self.in_pursuit and self.begun and not self.jam_end_said and t >= self.chatter.jam_until:
             self.jam_end_said = True
             self.chatter.enqueue([Step("dispatch", "dispatchjammerend")], P_IMPORTANT, 8, "comms back")
-        if self.in_pursuit and self.searching and t >= self.next_losing_update:
+        if (self.in_pursuit and self.searching or self.repair_pending and not self.in_pursuit) and t >= self.next_losing_update:
             self.next_losing_update = t + random.uniform(20, 35)
             self.say("losingupdate", 15, [Step("dispatch", "losingupdate")], label="losing update")
         if self.in_pursuit and self.begun and not self.searching and t >= self.next_ambient \

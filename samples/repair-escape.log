@@ -6,7 +6,8 @@ getawaysettings changed to Heat2
 [Scanner] escaping started
 [Scanner] repair needed damage=0.41
 SHOW ESCAPED PROMPT
-[Scanner] alive
+#wait 70
 [Scanner] alive
 [Scanner] repaired
+#wait 10
 [Scanner] alive
