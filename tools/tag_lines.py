@@ -42,6 +42,11 @@ RULES = {
         "major": r"heavily|major damage|hurting real|seriously|taking damage|taking major|cracked|one more hit",
         "crash": r"crashed|\bm\.?v\.?a|\bmba|took himself out|he's done|\bdone\b",
     },
+    "rammed": {
+        "side": r"\bside\b|sideswipe|swipe|t-?bone|broadside",
+        "rear": r"rear[- ]?end|from behind|\brear\b|back end",
+        "front": r"head[- ]?on|front end|\bfront\b|windshield",
+    },
     "roadblockhit": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
     "roadblockmissed": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
 }

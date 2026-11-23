@@ -43,7 +43,7 @@ ACTIONS = (
     "dispatchcallspeeding dispatchcallstreetracing dispatchidletalk dispatchmultipleunitsdownacknowledge dispbreakaway "
     "donotdisengage enemycrashed foundenemy heat2 heat3 heat4 heat5 heat5acknowledge heat5argue heat5reassure heat6 hittraffic "
     "identify idletalk losing losingupdate lost lostacknowledge multipleunitsdown onscene passive pursuitstartacknowledge "
-    "pursuitstartranaway pursuitstartwanted stuntjump stuntroll stuntspin dispatchjammerend denybackup quadrant rammed rammedenemy requestbackup requestdisengage requestsitrep responding "
+    "pursuitstartranaway pursuitstartwanted bustevaded callrequestdescription dispatchcallunknowndescription pursuitstartacknowledgehigh pursuitstartacknowledgemed backuponscene denyrequest denybackupacknowledge stuntjump stuntroll stuntspin dispatchjammerend denybackup quadrant rammed rammedenemy requestbackup requestdisengage requestsitrep responding "
     "rhinohit roadblockdeployed roadblockhit roadblockmissed sitrep trafficstoprammed trafficstopspeeding unitrequest wreck"
 ).split()
 
@@ -700,6 +700,7 @@ class Director:
         self.rb_gap = ""  # where the roadblock has its opening: left | middle ("" when not known)
         self.rb_outcome: bool | None = None  # what the game did when it last tried to build a roadblock (True: built)
         self.joins = 0  # units that joined the pursuit
+        self.backup_coming: int | None = None  # the joins when backup was approved: the next unit to join is that backup
         self.backup_asked: tuple[float, int] | None = None  # (when a unit asked for backup, the joins then)
         self.jam_end_said = True
         self.chatter.heat = 0
@@ -772,7 +773,8 @@ class Director:
         self.next_ambient = now() + 12
         self.want_music("intro")
         steps = [Step("self", random.choice(["pursuitstartwanted", "pursuitstartranaway"]), pre="emergency")]
-        steps.append(Step("dispatch", "pursuitstartacknowledge"))
+        tier = "pursuitstartacknowledgehigh" if self.heat >= 4 else "pursuitstartacknowledgemed" if self.heat >= 2 else "pursuitstartacknowledge"
+        steps.append(Step("dispatch", tier if self.chatter.lib.has("dispatch", tier) else "pursuitstartacknowledge"))
         self.say("start", 5, steps, prio=P_IMPORTANT, age=15, label="pursuit start")
         return True
 
@@ -858,6 +860,10 @@ class Director:
             self._begin()
         if not self.begun:
             return  # before the chase only the warning cop speaks
+        if self.backup_coming is not None and self.joins > self.backup_coming:
+            self.backup_coming = None
+            self.say("joined", 9, [Step("dispatch", "backuponscene")], label="the backup is on scene")
+            return
         if random.random() < 0.6:
             self.say("joined", 9, [Step("self", "responding", model=model)], label="unit responding")
         else:
@@ -904,7 +910,9 @@ class Director:
                     self._traffic_stop(True)
                     self.stop_acked = True
             elif resp == "player":
-                self.say("copsrammed", 6, [Step("self", "rammed")], prio=P_IMPORTANT, age=4, label="cop rammed by the suspect")
+                where = d.get("dir", "")  # which side of the cop was hit (the game's positions), "" when unknown
+                self.say("copsrammed", 6, [Step("self", "rammed", tags=(where,) if where else ())], prio=P_IMPORTANT, age=4,
+                         label="cop rammed by the suspect" + (f" ({where})" if where else ""))
             elif self.chatter.kinds.get(d.get("model", "")) == "rhino":
                 self.say("rhinohit", 6, [Step("rhino", "rhinohit")], prio=P_IMPORTANT, age=4, label="rhino hit the suspect")
             else:
@@ -927,6 +935,8 @@ class Director:
             return
         answer = "dispatchacknowledgerequest" if outcome else "dispatchdenyrequest"
         steps = [Step("self", "roadblockdeployed", tags=("request",)), Step("dispatch", answer)]
+        if not outcome:
+            steps.append(Step("self", "denyrequest"))
         self.chatter.enqueue(steps, P_IMPORTANT, 10, "roadblock requested, " + ("approved" if outcome else "denied"))
 
     def on_roadblock_layout(self):
@@ -1014,6 +1024,8 @@ class Director:
                 self.stop_said = True
                 self.say("stopped", 15, [Step("self", "busting")], prio=P_EVENT, label="suspect stopped")
         elif speed >= 6:
+            if self.stop_said and self.begun and not self.searching:  # got away from the cops closing in
+                self.say("bustevaded", 20, [Step("self", "bustevaded")], prio=P_EVENT, age=8, label="suspect evaded the bust")
             self.stopped_since, self.stop_said = None, False
         if self.begun and not self.searching:
             if 0 <= nearest < 25:
@@ -1090,7 +1102,12 @@ class Director:
             self.backup_asked = None
             if self.in_pursuit:
                 reply = "backupontheway" if self.joins > joins else "denybackup"
-                self.say("backupreply", 10, [Step("dispatch", reply)], prio=P_AMBIENT, age=8, label="backup " + ("approved" if reply == "backupontheway" else "denied"))
+                steps = [Step("dispatch", reply)]
+                if reply == "denybackup":
+                    steps.append(Step("self", "denybackupacknowledge"))
+                else:
+                    self.backup_coming = self.joins
+                self.say("backupreply", 10, steps, prio=P_AMBIENT, age=8, label="backup " + ("approved" if reply == "backupontheway" else "denied"))
         if self.in_pursuit and self.begun and not self.jam_end_said and t >= self.chatter.jam_until:
             self.jam_end_said = True
             self.chatter.enqueue([Step("dispatch", "dispatchjammerend")], P_IMPORTANT, 8, "comms back")
@@ -1150,7 +1167,10 @@ class Director:
             steps = [Step("dispatch", "idletalk")]
         else:
             call = random.choice(["dispatchcallspeeding", "dispatchcallhitandrun", "dispatchcallstreetracing", "dispatchcalldamagetoproperty"])
-            steps = [Step("dispatch", call, "emergency"), Step("self", "callresponding"), Step("dispatch", "dispatchacknowledgerequest")]
+            if random.random() < 0.25:  # a unit wants more on the call and dispatch has no description yet
+                steps = [Step("dispatch", call, "emergency"), Step("self", "callrequestdescription"), Step("dispatch", "dispatchcallunknowndescription")]
+            else:
+                steps = [Step("dispatch", call, "emergency"), Step("self", "callresponding"), Step("dispatch", "dispatchacknowledgerequest")]
         self.chatter.enqueue(steps, prio=P_IDLE, max_age=20, label="free roam")
 
 
