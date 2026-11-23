@@ -1193,7 +1193,7 @@ class Director:
         if hasattr(self, "music"):
             self.music.loop_low = pending  # the cooldown song goes round until the repair (or whatever ends it)
 
-    SEARCH_GAP = 60.0  # s: the least time between two "losing him" or two "found him again" lines (the search flaps on and off)
+    SEARCH_GAP = 3.0  # s: the least time between two "losing him" or two "found him again" lines (the search flaps on and off)
     SEARCH_TALK = ("losing the suspect", "losing update")  # dispatch's talk while the suspect is being looked for
 
     def on_reported_spot(self):
