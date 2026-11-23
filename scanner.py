@@ -788,7 +788,8 @@ class Director:
     # -- the warning phase: a traffic stop
     def _traffic_stop(self, rammed: bool) -> None:
         steps = [Step("self", "trafficstoprammed" if rammed else "trafficstopspeeding", "static" if rammed else None)]
-        if not rammed and random.random() < 0.6:  # the cop's loudspeaker first
+        slow = self.st is not None and self.st["speed"] < 15
+        if not rammed and slow and random.random() < 0.6:  # the cop's loudspeaker first: only to a car that could still pull over
             steps.insert(0, Step("self", "bullhorn/closetoenemy"))
         self.stop_warned, self.stop_fine = now(), False
         if not self.stop_acked:  # dispatch answers the first stop only
