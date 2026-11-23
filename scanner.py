@@ -623,11 +623,13 @@ class Chatter:
                     return
                 self.queue.remove(lowest)
             self.queue.append(
-                {"steps": steps, "prio": prio, "born": now(), "max_age": max_age, "gen": self.generation, "label": label, "abort": False}
+                {"steps": steps, "prio": prio, "born": now(), "max_age": max_age, "gen": self.generation, "label": label, "abort": False, "yield": False}
             )
             cur = self.current
             if cur is not None and prio >= cur["prio"] + 2:  # cut a routine line short for an important one
                 cur["abort"] = True
+            elif cur is not None and prio >= P_CRITICAL and prio > cur["prio"]:  # a unit down waits for no one: the line
+                cur["yield"] = True  # that is being said ends, the rest of its sequence is dropped
             self.cv.notify()
 
     def cancel_all(self, stop_now: bool = True) -> None:
@@ -687,7 +689,7 @@ class Chatter:
             say_log("chatter:", best["label"])
             self.busy = True
             for n, step in enumerate(best["steps"]):
-                if best["abort"] or best["gen"] != self.generation:
+                if best["abort"] or best["yield"] or best["gen"] != self.generation:
                     break
                 clips = self._clips(step)
                 if not clips:
@@ -699,13 +701,15 @@ class Chatter:
                 for clip in clips:
                     if not self.audio.play_voice(clip, lambda: best["abort"] or best["gen"] != self.generation):
                         break
+                    if best["yield"]:
+                        break
                 self.music.duck = False
-                if not best["abort"]:
+                if not best["abort"] and not best["yield"]:
                     nap(random.uniform(0.5, 1.4))
             self.music.duck = False
             with self.cv:
                 self.current = None
-            if not best["abort"]:
+            if not best["abort"] and not best["yield"]:
                 nap(random.uniform(1.0, 2.5))
             self.busy = False
 
@@ -970,7 +974,7 @@ class Director:
                     self.stop_acked = True
             elif resp == "player":
                 where = d.get("dir", "")  # which side of the cop was hit (the game's positions), "" when unknown
-                self.say("copsrammed", 6, [Step("self", "rammed", tags=(where,) if where else ())], prio=P_IMPORTANT, age=4,
+                self.say("copsrammed", 6, [Step("self", "rammed", "static", tags=(where,) if where else ())], prio=P_IMPORTANT, age=4,
                          label="cop rammed by the suspect" + (f" ({where})" if where else ""))
             elif self.chatter.kinds.get(d.get("model", "")) == "rhino":
                 self.say("rhinohit", 6, [Step("rhino", "rhinohit")], prio=P_IMPORTANT, age=4, label="rhino hit the suspect")
