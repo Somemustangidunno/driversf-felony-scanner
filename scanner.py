@@ -1307,7 +1307,8 @@ class Director:
             say_log("comms jammed")
             return
         if t - self.started_at > 60 and self.heat >= 3:
-            pool += [(1, "amb_pull", 90, [Step("self", "requestdisengage"), Step("cross", "donotdisengage")], "cop asks to drop back")]
+            pool += [(1, "amb_pull", 90, [Step("self", "requestdisengage"), Step(random.choice(["other", "other", "other", "cross"]), "donotdisengage")],
+                      "cop asks to drop back")]  # another unit tells him not to fall back; Cross now and then
         ready = [p for p in pool if self.chatter.cool.get(p[1], 0) <= t and self.chatter.can(p[3])]
         if not ready:
             return
