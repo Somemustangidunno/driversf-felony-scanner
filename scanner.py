@@ -44,7 +44,7 @@ ACTIONS = (
     "donotdisengage enemycrashed foundenemy heat2 heat3 heat4 heat5 heat5acknowledge heat5argue heat5reassure heat6 hittraffic "
     "identify idletalk losing losingupdate lost lostacknowledge multipleunitsdown onscene passive pursuitstartacknowledge "
     "pursuitstartranaway pursuitstartwanted stuntjump stuntroll stuntspin dispatchjammerend denybackup quadrant rammed rammedenemy requestbackup requestdisengage requestsitrep responding "
-    "roadblockdeployed roadblockhit roadblockmissed sitrep trafficstoprammed trafficstopspeeding unitrequest wreck"
+    "rhinohit roadblockdeployed roadblockhit roadblockmissed sitrep trafficstoprammed trafficstopspeeding unitrequest wreck"
 ).split()
 
 # Lines that lead into a place name get a random one from dispatch/d_location after them (there is no way to name the real
@@ -874,6 +874,8 @@ class Director:
                     self.stop_acked = True
             elif resp == "player":
                 self.say("copsrammed", 6, [Step("self", "rammed")], prio=P_IMPORTANT, age=4, label="cop rammed by the suspect")
+            elif self.chatter.kinds.get(d.get("model", "")) == "rhino":
+                self.say("rhinohit", 6, [Step("rhino", "rhinohit")], prio=P_IMPORTANT, age=4, label="rhino hit the suspect")
             else:
                 self.say("copram", 6, [Step("self", "rammedenemy")], prio=P_IMPORTANT, age=4, label="suspect hit by a cop")
         elif with_ == "traffic" and self.begun and resp == "player":
