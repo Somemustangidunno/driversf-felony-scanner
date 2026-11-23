@@ -133,6 +133,8 @@ PATTERNS = [
     (re.compile(r"\[Scanner\] escaping stopped"), "escaping_stopped"),
     (re.compile(r"HEAT TABLE SEARCHING SET TO TRUE"), "escaping_started"),
     (re.compile(r"HEAT TABLE SEARCHING SET TO FALSE"), "escaping_stopped"),
+    (re.compile(r"\[Scanner\] cutscene on"), "cutscene_on"),
+    (re.compile(r"\[Scanner\] cutscene off"), "cutscene_off"),
     (re.compile(r"\[Scanner\] fine paid"), "fine_paid"),
     (re.compile(r"SHOULD START GETAWAY FROM SPOTTING REPORTED VEHICLE"), "reported_spot"),
     (re.compile(r"\[Scanner\] repair needed"), "repair_needed"),
@@ -531,6 +533,8 @@ class Chatter:
     def __init__(self, cfg: dict, lib: Library, audio: Audio, music: Music):
         self.cfg, self.lib, self.audio, self.music = cfg, lib, audio, music
         self.queue: list[dict] = []
+        self.hold = False  # a cutscene is running: nothing new is started, what is queued waits
+        self.hold_since = 0.0
         self.cv = threading.Condition()
         self.cool: dict[str, float] = {}
         self.units: dict[str, str] = {}  # model id -> its voice profile, kept for the pursuit
@@ -635,6 +639,20 @@ class Chatter:
                 cur["abort"] = True
             self.cv.notify()
 
+    def set_hold(self, on: bool) -> None:
+        """Hold the talk for a cutscene (the line being said stops, the queued talk waits) and let it go after it: what waited is
+        as new as the moment the cutscene ended."""
+        with self.cv:
+            self.hold = on
+            self.hold_since = now()
+            if on:
+                if self.current is not None:
+                    self.current["abort"] = True
+            else:
+                for q in self.queue:
+                    q["born"] = now()
+            self.cv.notify_all()
+
     def cancel_labels(self, labels: tuple) -> None:
         """Drop the queued talk with one of these labels and stop it if it is being said (the moment it was for has passed)."""
         with self.cv:
@@ -689,7 +707,7 @@ class Chatter:
     def run(self) -> None:
         while True:
             with self.cv:
-                while not self.queue:
+                while not self.queue or self.hold:
                     self.cv.wait()
                 best = max(self.queue, key=lambda q: (q["prio"], -q["born"]))
                 self.queue.remove(best)
@@ -748,6 +766,8 @@ class Director:
         self.escaped = False
         self.started_at = 0.0
         self._set_repair(False)  # escaped in a damaged car: the cops stay on the lookout until it is repaired
+        if not hasattr(self, "cut_events"):
+            self.cut_events = False  # the game reports cutscenes as they start and end (else only the state line says): kept across pursuits
         self.feds_here = False  # an interceptor or a SWAT truck is in this pursuit
         self.hit_said: dict[str, float] = {}  # unit model -> when it last reported being hit
         self.fine_paid = False  # the "escaped" prompt that follows is a paid fine
@@ -781,8 +801,8 @@ class Director:
 
     # -- helpers
     def say(self, key, cool, steps, prio=P_EVENT, age=10.0, label="", interrupt=False):
-        if now() < self.cut_until:
-            return  # a cutscene is running
+        if now() < self.cut_until and not self.cut_events:
+            return  # a cutscene is running (known only from the state line: the talk is dropped)
         if self.chatter.ready(key, cool):
             self.chatter.enqueue(steps, prio, age, label or key, interrupt)
 
@@ -1176,6 +1196,14 @@ class Director:
         the suspect is not fully lost."""
         self._set_repair(True)
 
+    def on_cutscene_on(self):
+        """The game says a cutscene started (the patrol cop's spotted sequence ...): nothing is said, what is queued waits."""
+        self.cut_events = True
+        self.chatter.set_hold(True)
+
+    def on_cutscene_off(self):
+        self.chatter.set_hold(False)
+
     def on_fine_paid(self):
         """The fine of a traffic stop was paid (the game prints it just before its "escaped" prompt): the stop is over, nobody
         was lost: no lines and no cooldown music."""
@@ -1258,6 +1286,8 @@ class Director:
     # -- time-driven talk
     def tick(self, game_running: bool) -> None:
         t = now()
+        if self.chatter.hold and t - self.chatter.hold_since > 90:  # a cutscene does not last this long: its end was missed
+            self.chatter.set_hold(False)
         if self.backup_asked and t - self.backup_asked[0] > 6:  # dispatch answers by what the game did
             _, joins = self.backup_asked
             self.backup_asked = None
