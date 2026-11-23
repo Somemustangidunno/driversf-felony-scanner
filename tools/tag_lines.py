@@ -17,7 +17,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 
-RIGHT = r"(?<!all )(?<!that's )(?<!you're )right(?! now| through| to| at| here| away| there| in| behind| on| after| into| ahead)"
+RIGHT = r"(?<!all )(?<!that's )(?<!you're )\bright\b(?! now| through| to| at| here| away| there| in| behind| on| after| into| ahead)"
 
 # action -> {tag: regular expression on the transcript}
 RULES = {
@@ -27,6 +27,20 @@ RULES = {
         "left": r"\bleft\b",
         "right": r"\bright\b",
         "middle": r"\bmiddle\b|\bcenter\b|\bcentre\b|\bcenter\b|\bgap\b",
+    },
+    "enemycrashed": {
+        "bumper": r"bumper",
+        "fender": r"fender",
+        "hood": r"\bhood\b|lost his head|lost the head",
+        "trunk": r"trunk|\btruck lid|\blid\b",
+        "door": r"\bdoor",
+        "parts": r"lost (the |a |his |its )?(part|head|hood|fender|bumper)|coming (loose|apart|off)|debris|hanging off|about to fall off|lost its|fly off|flip right off|come and lose",
+        "rail": r"\brail\b",
+        "train": r"\btrain\b",
+        "truck": r"\bsemi\b|\brig\b|1042 with",
+        "minor": r"minor|scratch|no major",
+        "major": r"heavily|major damage|hurting real|seriously|taking damage|taking major|cracked|one more hit",
+        "crash": r"crashed|\bm\.?v\.?a|\bmba|took himself out|he's done|\bdone\b",
     },
     "roadblockhit": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
     "roadblockmissed": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},

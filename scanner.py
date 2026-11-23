@@ -193,7 +193,7 @@ class Library:
         files = self.files(profile, action)
         if self.tags:
             def tagged(f):
-                return [t for t in self.tags.get(f"{profile}/{action}/{f.name}", ()) if t in RESTRICTED]
+                return list(self.tags.get(f"{profile}/{action}/{f.name}", ()))
             files = [f for f in files if not tagged(f) or set(tagged(f)) <= set(want)]
             hit = [f for f in files if tagged(f) and set(tagged(f)) & set(want)]
             files = hit or files
@@ -211,7 +211,8 @@ class Library:
             return []
 
 
-RESTRICTED = ("spikes", "request", "left", "right", "middle")  # tags of a line that fits only one situation
+# A tagged line (tools/tag_lines.py: names spikes, an opening on one side, a lost bumper, a rail ...) fits only the situations
+# that ask for its tag; an untagged line fits any.
 
 
 def load_tags(cfg: dict, base: Path) -> dict[str, list[str]]:
@@ -672,6 +673,7 @@ class Director:
         self.next_dispatch_idle = now() + random.uniform(*cfg["dispatch_idle_seconds"])
         self.quiet_until = 0.0  # no free-roam talk before this (just after a pursuit)
         self.cut_until = 0.0  # no talk during the game's cutscenes
+        self.last_hit = 0.0  # when the player's car was last hit hard (a part may come off)
         self._reset_pursuit()
 
     def _reset_pursuit(self) -> None:
@@ -893,6 +895,8 @@ class Director:
             return
         with_, resp = d.get("with", ""), d.get("resp", "")
         force = float(d.get("force", 0))
+        if force >= 3000:
+            self.last_hit = now()
         if with_ == "cop":
             if not self.begun:  # a cop who is stopping him
                 if resp == "player":
@@ -910,7 +914,7 @@ class Director:
         elif with_ == "roadblock" and self.begun:
             self._roadblock_result(True)
         elif with_ == "world" and self.begun and force >= 20000:
-            self.say("crash", 15, [Step("self", "enemycrashed")], age=5, label="suspect crashed")
+            self.say("crash", 15, [Step("self", "enemycrashed", tags=("crash",))], age=5, label="suspect crashed")
 
     # -- roadblocks
     def on_roadblock_try(self):
@@ -963,17 +967,39 @@ class Director:
     def on_roadblock_gone(self):
         self.rb_waiting = False
 
+    # -- the suspect's car coming apart
+    DAMAGE_STEPS = ((0.2, "minor"), (0.45, "major"), (0.75, "major"))
+    PART_TAGS = (("bumper", "parts"), ("bumper", "parts"), ("bumper", "parts"), ("fender", "parts"), ("fender", "parts"), ("parts",), ("parts",),
+                 ("hood", "parts"), ("trunk", "parts"), ("door", "parts"))  # weighted: the game gives no part, bumpers go first
+
+    def _damage_step(self, before: float, after: float, t: float):
+        """The car's damage passes a step: right after a hard hit a part has come off (the game tells nothing of which: no
+        callback for a panel detaching exists in its Lua), else a unit reports how bad it looks. The lines are the
+        suspect-crashed ones of the voices, picked by their tag (tools/tag_lines.py)."""
+        crossed = [kind for step, kind in self.DAMAGE_STEPS if before < step <= after]
+        if not crossed or not self.begun or self.searching:
+            return
+        if t - self.last_hit < 2.5:
+            tags = random.choice(self.PART_TAGS)
+            label = "part off the suspect's car"
+        else:
+            tags = (crossed[-1],)
+            label = "suspect's damage reported"
+        self.say("damage", 8, [Step("self", "enemycrashed", tags=tags)], prio=P_EVENT, age=6, label=label)
+
     # -- state of the pursuit
     def on_state(self, d: dict):
         """The pursuit's status line (every 1.5 s): a cutscene, a roadblock coming and passed, a stop, cops close or far."""
         t = now()
         speed, nearest, chasers = float(d.get("speed", 0)), float(d.get("nearest", -1)), int(d.get("chasers", 0))
+        before = self.st.get("damage", 0.0) if self.st else 0.0
         self.st = {"t": t, "speed": speed, "damage": float(d.get("damage", 0)), "chasers": chasers, "nearest": nearest,
                    "heading": float(d.get("heading", 0)), "rb": float(d.get("rb", -1))}
         if int(d.get("cut", 0)):
             self.cut_until = t + 2.0
         if not self.in_pursuit:
             return
+        self._damage_step(before, self.st["damage"], t)
         rb = self.st["rb"]
         if rb >= 0:
             if self.rb_waiting and rb < 260:
