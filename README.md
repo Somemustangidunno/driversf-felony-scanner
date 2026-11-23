@@ -29,7 +29,7 @@ game's `Driver.log`. It runs next to the game and mixes over its sound; it chang
 3. Without a mod that prints the extra lines, the scanner still reacts to the lines the game itself prints (felony
    level changes, cops joining, takedowns, busted, wrecked, escaped); the rest, below, needs them.
 
-With the Felony Rework patches an escape in a damaged car is not complete until the car is repaired (the game prints `[Scanner] repair needed` before the escape and `[Scanner] repaired` after): the cooldown music goes on, dispatch says nothing, and the "lost" lines and the escaped music play once the car is repaired (`samples/repair-escape.log` shows it).
+With the Felony Rework patches an escape in a damaged car is not complete until the car is repaired (the game prints `[Scanner] repair needed` before the escape and `[Scanner] repaired` after): the cooldown music goes on, dispatch says nothing, and the cooldown song loops, and the "lost" lines and the escaped music play once the car is repaired (or swapped; a mission just stops the music) (`samples/repair-escape.log` shows it).
 
 Test without the game or any sound: `python scanner.py --dry-run --replay samples/pursuit-sim.log --speed 8`.
 Every event and every clip it plays goes to `scanner.log`.

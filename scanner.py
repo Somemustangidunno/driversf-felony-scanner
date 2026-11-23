@@ -137,6 +137,7 @@ PATTERNS = [
     (re.compile(r"\[Scanner\] repair needed"), "repair_needed"),
     (re.compile(r"\[Scanner\] repaired"), "repaired"),
     (re.compile(r"\[Scanner\] repair cancelled"), "repair_cancelled"),
+    (re.compile(r"\[Scanner\] repair ended"), "repair_ended"),
     (re.compile(r"SHOW ESCAPED PROMPT"), "escaped"),
     (re.compile(r"SAVE GAME called at: .*got busted"), "busted"),
     (re.compile(r"SAVE GAME called at: .*got wrecked"), "player_wrecked"),
@@ -331,6 +332,7 @@ class Music:
         self.sounds: collections.OrderedDict = collections.OrderedDict()
         self.channels = [audio.pg.mixer.Channel(1), audio.pg.mixer.Channel(2)] if not DRY else []
         self.chan = 0  # the channel the music plays on
+        self.loop_low = False  # the low cooldown song loops (the car still has to be repaired)
         self.silence = None if DRY else audio.pg.mixer.Sound(buffer=bytes(4096))  # replaces a retired channel's queued song
         self.retired = [0.0, 0.0]  # per channel: when a fade-out is over (anything still sounding then is stopped)
         self.playing: tuple[str, Path] | None = None  # (state, song) now playing
@@ -411,13 +413,19 @@ class Music:
             ch.fadeout(ms)
             self.retired[index] = now() + ms / 1000 + 0.4
 
+    def _next_state(self, state: str) -> str:
+        """The state after a song of `state`: itself for the looping ones, else the one that follows."""
+        if state in self.LOOPING or (state == "cooldown_low" and self.loop_low):
+            return state
+        return self.NEXT.get(state, "idle")
+
     def _queue_next(self) -> None:
         """Queue the song that follows the one playing on the channel."""
         self.queued = None
         if self.playing is None:
             return
         state, song = self.playing
-        nxt = state if state in self.LOOPING else self.NEXT.get(state, "idle")
+        nxt = self._next_state(state)
         if nxt == "idle" or DRY:
             return
         follow = self._pick(nxt, song)
@@ -455,8 +463,7 @@ class Music:
             self._start(want)
         elif DRY:
             if self.state != "idle" and now() >= self.current_end:
-                nxt = self.state if self.state in self.LOOPING else self.NEXT.get(self.state, "idle")
-                self._start(nxt)
+                self._start(self._next_state(self.state))
         elif self.state != "idle":
             if not self._switched() and not self.channels[self.chan].get_busy():
                 self.state, self.playing, self.queued = "idle", None, None  # a song that plays once is over
@@ -701,7 +708,7 @@ class Director:
         self.searching = False
         self.escaped = False
         self.started_at = 0.0
-        self.repair_pending = False  # escaped in a damaged car: the cops stay on the lookout until it is repaired
+        self._set_repair(False)  # escaped in a damaged car: the cops stay on the lookout until it is repaired
         self.reported_spot = False  # a patrol cop recognised a reported vehicle: he found a wanted suspect, there is no traffic stop
         self.stop_acked = False  # dispatch has acknowledged a traffic stop
         self.stop_warned = 0.0  # when a cop last warned the driver (a traffic stop): "he is pulling over" follows if the car slows
@@ -1090,6 +1097,11 @@ class Director:
             self.say("regained", 10, [Step("self", "foundenemy", "emergency")], prio=P_IMPORTANT, label="suspect found again")
             self.want_music("heat")
 
+    def _set_repair(self, pending: bool) -> None:
+        self.repair_pending = pending
+        if hasattr(self, "music"):
+            self.music.loop_low = pending  # the cooldown song goes round until the repair (or whatever ends it)
+
     def on_reported_spot(self):
         """A patrol cop has spotted a reported vehicle (a crime report, or a car that escaped and was not repaired): the
         chase starts at once, and the cop says he found a wanted suspect, not that he is stopping a driver."""
@@ -1101,7 +1113,7 @@ class Director:
     def on_repair_needed(self):
         """The game says the escape was in a damaged car (it printed this just before the escape): until the car is repaired
         the suspect is not fully lost."""
-        self.repair_pending = True
+        self._set_repair(True)
 
     def on_escaped(self):
         self.in_pursuit, self.searching = False, False
@@ -1122,13 +1134,22 @@ class Director:
         """The car was repaired (or swapped) after an escape: fully escaped."""
         if not self.repair_pending:
             return
-        self.repair_pending, self.escaped = False, False
+        self._set_repair(False)
+        self.escaped = False
         self._lost_lines()
         self.want_music("escaped")
 
     def on_repair_cancelled(self):
         """A cop spotted the car again: a new pursuit (its start resets the rest)."""
-        self.repair_pending = False
+        self._set_repair(False)
+
+    def on_repair_ended(self):
+        """The car was left for a mission: the escape neither completes nor is undone; the music stops."""
+        if not self.repair_pending:
+            return
+        self._set_repair(False)
+        if self.music.state == "cooldown_low":
+            self.want_music("idle")
 
     # -- the end
     def _arrested(self, label: str) -> None:
