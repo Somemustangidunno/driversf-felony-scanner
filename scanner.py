@@ -1295,9 +1295,9 @@ class Director:
             self.next_losing_update = now() + random.uniform(18, 30)
             self.want_music("cooldown_low")
             return
-        self.escaped = True
+        self.escaped = False  # nothing to repair: this is the full escape, so its music plays now (not the cooldown song to its end)
         self._lost_lines()
-        self.want_music("cooldown_low")
+        self.want_music("escaped")
 
     def _lost_lines(self):
         self.say("lost", 5, [Step(random.choice(["self", "dispatch"]), "lost"), Step("dispatch", "lostacknowledge")], prio=P_CRITICAL, age=15, label="suspect lost")
