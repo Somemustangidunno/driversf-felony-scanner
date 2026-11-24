@@ -941,9 +941,12 @@ class Director:
             self._heat_chain(n)
         if began:
             return
-        if self.music.state not in ("intro", "idle") and not self.searching:
+        # the music's state counts as what it is about to be: an intro asked for a moment ago (events arrive faster than the
+        # music thread takes them) must not be overwritten by the pursuit song
+        state = self.music.pending or self.music.state
+        if state not in ("intro", "idle") and not self.searching:
             self.want_music("transition")
-        elif self.music.state == "idle":
+        elif state == "idle":
             self.want_music("heat")
 
     def _heat_chain(self, n: int) -> None:

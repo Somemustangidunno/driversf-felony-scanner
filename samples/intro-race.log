@@ -1,0 +1,8 @@
+[Scanner] alive
+Presence set to Trying To Lose The Cops
+[Scanner] unit model=280 kind=base
+#wait 10
+GETAWAY CONSIDERED RESISTING ARREST
+getawaysettings changed to Heat1
+#wait 20
+[Scanner] alive
