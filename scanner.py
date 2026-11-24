@@ -264,7 +264,20 @@ class Audio:
             pygame.mixer.init()
             pygame.mixer.set_num_channels(6)
             self.voice = pygame.mixer.Channel(0)
+            self.fx = pygame.mixer.Channel(3)  # radio static under a line (music uses 1 and 2)
         self.chatter_busy = False
+
+    def play_fx(self, path: Path) -> None:
+        """Start a clip on the effects channel and go on (the static that plays under a line)."""
+        say_log("   >> (under)", "/".join(path.parts[-3:]))
+        if DRY:
+            return
+        try:
+            snd = self.pg.mixer.Sound(str(path))
+        except Exception:
+            return
+        snd.set_volume(self.cfg["chatter_volume"] * 0.7)
+        self.fx.play(snd)
 
     def play_voice(self, path: Path, abort=None) -> bool:
         """Play one chatter clip and wait for it to finish; False when `abort()` cut it short."""
@@ -520,8 +533,10 @@ class Step:
     """One radio transmission: who (voice), the folder (action), what plays before the line (pre: static or an emergency
     tone) and whether the unit gives its callsign first."""
 
-    def __init__(self, voice: str, action: str, pre: str | None = None, model: str | None = None, callsign: bool = False, tags: tuple = ()):
+    def __init__(self, voice: str, action: str, pre: str | None = None, model: str | None = None, callsign: bool = False, tags: tuple = (),
+                 under: bool = False):
         self.voice, self.action, self.pre, self.model, self.callsign, self.tags = voice, action, pre, model, callsign, tags
+        self.under = under  # urgent: no keying chirp, the `pre` clip plays under the line instead of before it
 
 
 # Actions a unit voice is judged by when voices are given out: the profiles that have most of them are the ones used first.
@@ -692,13 +707,13 @@ class Chatter:
         if line is None:
             return [], None
         clips = []
-        chirp = self.lib.pick("misc", "chirpgeneric")
+        chirp = None if step.under else self.lib.pick("misc", "chirpgeneric")
         if chirp:
             clips.append(chirp)
         if step.pre:
             pre = self.lib.pick("misc", step.pre)
             if pre:
-                clips.append(pre)
+                clips.append(("under", pre) if step.under else pre)
         head, tail = AROUND.get(step.action, ((), ()))
         if step.callsign:
             head = ("identify", *head)
@@ -745,6 +760,9 @@ class Chatter:
                     continue
                 self.music.duck = True
                 for clip in clips:
+                    if isinstance(clip, tuple):  # the static under the line: started, not waited for
+                        self.audio.play_fx(clip[1])
+                        continue
                     if not self.audio.play_voice(clip, lambda: best["abort"] or best["gen"] != self.generation):
                         break
                     if best["yield"]:
@@ -1033,11 +1051,11 @@ class Director:
         t = now()
         self.wrecks.append(t)
         if len([w for w in self.wrecks if t - w < 25]) >= 2:
-            steps = [Step("self", "multipleunitsdown", "static", model=model), Step("dispatch", "dispatchmultipleunitsdownacknowledge")]
+            steps = [Step("self", "multipleunitsdown", "static", model=model, under=True), Step("dispatch", "dispatchmultipleunitsdownacknowledge")]
             self.chatter.cool.pop("wreck", None)
             self.say("wreck", 6, steps, prio=P_CRITICAL, age=25, label="multiple units down", interrupt=True)
         else:
-            self.say("wreck", 6, [Step("self", "wreck", "static", model=model)], prio=P_CRITICAL, age=25, label="unit down", interrupt=True)
+            self.say("wreck", 6, [Step("self", "wreck", "static", model=model, under=True)], prio=P_CRITICAL, age=25, label="unit down", interrupt=True)
 
     def on_dismissed(self, model):
         self.say("dismiss", 25, [Step("self", "requestdisengage", model=model)], label="unit dropping back")
