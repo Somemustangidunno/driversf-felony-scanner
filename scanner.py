@@ -893,6 +893,8 @@ class Director:
         self.in_pursuit, self.started_at = True, now()
         self.spotted_until = now() + self.SPOTTED_SECONDS  # the opening sequence: nothing below critical is said until it is over
         self._update_hold()
+        if (self.music.pending or self.music.state) in ("cooldown_low", "cooldown_high"):
+            self.want_music("idle")  # spotted again (the repair wait, the search): the cooldown music stops with the sequence, the intro comes with the chase
         self.next_ambient = now() + 12
         self.chatter.units.clear()
         self.chatter.active.clear()

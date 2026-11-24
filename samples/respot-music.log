@@ -1,0 +1,16 @@
+[Scanner] alive
+Presence set to Trying To Lose The Cops
+getawaysettings changed to Heat2
+[Scanner] unit model=280 kind=base
+[Scanner] state heat=2 speed=40.0 damage=0.40 chasers=2 nearest=60 heading=0.00 rb=-1 cut=0
+[Scanner] escaping started
+[Scanner] repair needed damage=0.41
+SHOW ESCAPED PROMPT
+#wait 20
+Presence set to Trying To Lose The Cops
+[Scanner] repair cancelled
+#wait 8
+GETAWAY CONSIDERED RESISTING ARREST
+getawaysettings changed to Heat1
+#wait 8
+[Scanner] alive
