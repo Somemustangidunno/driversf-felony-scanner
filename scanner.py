@@ -589,10 +589,14 @@ class Chatter:
         v = step.voice
         if v == "self":
             mine = self.unit_voice(step.model)
+            # the unit's own voice; if it has no such line the voices of the other units in the pursuit; only then any other voice
+            present = list(dict.fromkeys(self.unit_voice(m) for m in self.active))
+            others = [c for c in present if c != mine]
+            random.shuffle(others)
             pool = self.feds if mine in self.feds else self.cops
-            rest = [c for c in pool if c != mine]
+            rest = [c for c in pool if c != mine and c not in present]
             random.shuffle(rest)
-            return [mine, *rest]
+            return [mine, *others, *rest]
         if v == "other":
             mine = self.unit_voice(step.model) if step.model else None
             # another unit than the ones that already spoke in this sequence (a unit does not answer himself: with one unit in the
