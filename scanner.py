@@ -789,6 +789,7 @@ class Director:
             self.in_cutscene = False
             self.spotted_until = 0.0
         self.feds_here = False  # an interceptor or a SWAT truck is in this pursuit
+        self.takeover_said = False  # the federal takeover was announced in this pursuit
         self.hit_said: dict[str, float] = {}  # unit model -> when it last reported being hit
         self.fine_paid = False  # the "escaped" prompt that follows is a paid fine
         self.reported_spot = False  # a patrol cop recognised a reported vehicle: he found a wanted suspect, there is no traffic stop
@@ -892,6 +893,8 @@ class Director:
         tier = "pursuitstartacknowledgehigh" if self.heat >= 4 else "pursuitstartacknowledgemed" if self.heat >= 2 else "pursuitstartacknowledge"
         steps.append(Step("dispatch", tier if self.chatter.lib.has("dispatch", tier) else "pursuitstartacknowledge"))
         self.say("start", 5, steps, prio=P_IMPORTANT, age=15, label="pursuit start")
+        if self.feds_here:
+            self._takeover()
         return True
 
     def on_resisting(self):
@@ -953,14 +956,8 @@ class Director:
         """A level change: the commander's or dispatch's report (dispatch brings the state units in at 2 to 4); at 5 the
         federal takeover: the federal report, the patrol units comply, or argue, are reassured and then comply."""
         if n == 5:
-            if self.feds_here:
-                return  # the feds are in the pursuit already (a fast car draws them from level 1): there is nothing to take over
-            steps = [Step("fed", "heat5", "emergency")]
-            if random.random() < 0.5:
-                steps.append(Step("other", "heat5acknowledge"))
-            else:
-                steps += [Step("other", "heat5argue"), Step("dispatch", "heat5reassure"), Step("other", "heat5acknowledge")]
-            label = "federal takeover"
+            self._takeover()
+            return
         else:
             who = random.choices([Step("dispatch", f"heat{n}"), Step("cross", f"heat{n}", "emergency"), Step("self", f"heat{n}", "emergency")], weights=[5, 3, 1])[0]
             steps = [who]
@@ -970,6 +967,21 @@ class Director:
         self.chatter.cool.pop(f"heat{n}", None)
         self.say(f"heat{n}", 3, steps, prio=P_CRITICAL if n == 5 else P_IMPORTANT, age=15, label=label)
 
+    def _takeover(self) -> None:
+        """The federal takeover: the federal report, the patrol units comply, or argue, are reassured and then comply. Once per
+        pursuit: when the feds first come in (felony level 5, or the first interceptor or SWAT truck, from level 1 against a car
+        that reaches 190 mph), not again when the level then reaches 5."""
+        if self.takeover_said:
+            return
+        self.takeover_said = True
+        steps = [Step("fed", "heat5", "emergency")]
+        if random.random() < 0.5:
+            steps.append(Step("other", "heat5acknowledge"))
+        else:
+            steps += [Step("other", "heat5argue"), Step("dispatch", "heat5reassure"), Step("other", "heat5acknowledge")]
+        self.chatter.cool.pop("heat5", None)
+        self.say("heat5", 3, steps, prio=P_CRITICAL, age=15, label="federal takeover")
+
     # -- units
     def on_unit(self, d: dict):
         """What kind of car a chasing model is (the game's list of police cars): interceptors and SWAT trucks use the federal
@@ -978,6 +990,8 @@ class Director:
             self.chatter.kinds[d["model"]] = d["kind"]
             if d["kind"] in ("interceptor", "swat"):
                 self.feds_here = True
+                if self.begun:
+                    self._takeover()
 
     def on_stunt(self, d: dict):
         """The suspect's car jumped or spun (the game's velocity and heading): a unit says it."""

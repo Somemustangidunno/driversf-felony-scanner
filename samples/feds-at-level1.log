@@ -1,0 +1,10 @@
+[Scanner] alive
+Presence set to Trying To Lose The Cops
+GETAWAY CONSIDERED RESISTING ARREST
+getawaysettings changed to Heat1
+#wait 8
+[Scanner] unit model=979 kind=interceptor
+#wait 15
+getawaysettings changed to Heat5
+#wait 10
+[Scanner] alive
