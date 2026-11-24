@@ -808,6 +808,7 @@ class Director:
             self.spotted_until = 0.0
         self.feds_here = False  # an interceptor or a SWAT truck is in this pursuit
         self.takeover_said = False  # the federal takeover was announced in this pursuit
+        self.takeover_waits = False  # the feds are in, but the suspect is being searched for: announced when he is found
         self.hit_said: dict[str, float] = {}  # unit model -> when it last reported being hit
         self.fine_paid = False  # the "escaped" prompt that follows is a paid fine
         self.reported_spot = False  # a patrol cop recognised a reported vehicle: he found a wanted suspect, there is no traffic stop
@@ -993,6 +994,10 @@ class Director:
         that reaches 190 mph), not again when the level then reaches 5."""
         if self.takeover_said:
             return
+        if self.searching:  # the cops have lost him: the feds come in when he is found again
+            self.takeover_waits = True
+            return
+        self.takeover_waits = False
         self.takeover_said = True
         steps = [Step("fed", "heat5", "emergency")]
         if random.random() < 0.5:
@@ -1242,6 +1247,8 @@ class Director:
         if self.in_pursuit:
             # dispatch's search talk (the perimeter, the updates) is out of date: it stops, and the unit says he found him
             self.chatter.cancel_labels(self.SEARCH_TALK)
+            if self.takeover_waits:
+                self._takeover()
             self.say("regained", self.SEARCH_GAP, [Step("self", "foundenemy", "emergency")], prio=P_IMPORTANT, label="suspect found again")
             self.want_music("heat")
 
