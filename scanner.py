@@ -593,6 +593,22 @@ class Chatter:
             self.units[model] = random.choice(free)
         return self.units[model]
 
+    def ensure_voice(self, model: str | None, actions: tuple) -> None:
+        """The unit's voice has every one of `actions`: else the unit gets another voice that has them (a free one first), kept for the
+        pursuit. For the cop who pulls a driver over: the patrol voices 4, 5, 6, 10, 11 and 12 have no traffic stop lines."""
+        if not model:
+            return
+        voice = self.unit_voice(model)
+        if all(self.lib.has(voice, a) for a in actions):
+            return
+        federal = voice in self.feds
+        pool = self.feds if federal else self.cops
+        ok = [c for c in pool if all(self.lib.has(c, a) for a in actions)]
+        taken = {v for m, v in {**self.units, **self.fed_units}.items() if m != model}
+        free = [c for c in ok if c not in taken] or ok
+        if free:
+            (self.fed_units if federal else self.units)[model] = random.choice(free)
+
     def candidates(self, step: Step, used: frozenset | set = frozenset()) -> list[str]:
         out = self._candidates(step, used)
         if step.action.startswith("heat5") and step.voice in ("self", "other"):  # only the patrol cops 1 to 3 have these answers
@@ -889,7 +905,7 @@ class Director:
     def on_pursuit_start(self):
         if self.in_pursuit:
             return
-        self.chatter.cancel_labels(self.SEARCH_TALK)  # a new pursuit: the old search talk is out of date
+        self.chatter.cancel_labels(self.SEARCH_TALK + self.LOST_TALK)  # a new pursuit: the old search and lost talk is out of date
         self._reset_pursuit()
         self.in_pursuit, self.started_at = True, now()
         self.spotted_until = now() + self.SPOTTED_SECONDS  # the opening sequence: nothing below critical is said until it is over
@@ -929,6 +945,7 @@ class Director:
             model = None
         if model is None and len(self.chatter.active) == 1:
             model = self.chatter.active[0]  # one cop is stopping him: it is he who speaks
+        self.chatter.ensure_voice(model, ("trafficstopspeeding", "trafficstoprammed"))
         steps = [Step("self", "trafficstoprammed" if rammed else "trafficstopspeeding", "static" if rammed else None, model=model)]
         slow = self.st is not None and self.st["speed"] < 15
         if not rammed and slow and random.random() < 0.6:  # the cop's loudspeaker first: only to a car that could still pull over
@@ -1236,6 +1253,7 @@ class Director:
         if not self.in_pursuit or self.searching:
             return
         self.searching = True
+        self.chatter.cancel_labels(self.FOUND_TALK)  # he is being lost again: a queued "found him" is out of date
         self.say("losing", self.SEARCH_GAP, [Step("self", "losing"), Step("dispatch", "dispbreakaway", "emergency")], prio=P_IMPORTANT, label="losing the suspect")
         self.next_losing_update = now() + random.uniform(18, 30)
         self.want_music("cooldown_high")
@@ -1258,12 +1276,14 @@ class Director:
             self.music.loop_low = pending  # the cooldown song goes round until the repair (or whatever ends it)
 
     SEARCH_GAP = 3.0  # s: the least time between two "losing him" or two "found him again" lines (the search flaps on and off)
+    LOST_TALK = ("suspect lost",)  # the "he is gone" lines: out of date once he is spotted again
+    FOUND_TALK = ("suspect found again",)  # the "found him" lines: out of date once he is being searched for again
     SEARCH_TALK = ("losing the suspect", "losing update")  # dispatch's talk while the suspect is being looked for
 
     def on_reported_spot(self):
         """A patrol cop has spotted a reported vehicle (a crime report, or a car that escaped and was not repaired): the
         chase starts at once, and the cop says he found a wanted suspect, not that he is stopping a driver."""
-        self.chatter.cancel_labels(self.SEARCH_TALK)  # the search is over: found
+        self.chatter.cancel_labels(self.SEARCH_TALK + self.LOST_TALK)  # the search is over: found
         if not self.in_pursuit:
             self.on_pursuit_start()
         self.reported_spot = True
@@ -1341,7 +1361,7 @@ class Director:
     def on_repair_cancelled(self):
         """A cop spotted the car again: a new pursuit (its start resets the rest)."""
         self._set_repair(False)
-        self.chatter.cancel_labels(self.SEARCH_TALK)
+        self.chatter.cancel_labels(self.SEARCH_TALK + self.LOST_TALK)
 
     def on_repair_ended(self):
         """The car was left for a mission: the escape neither completes nor is undone; the music stops."""
