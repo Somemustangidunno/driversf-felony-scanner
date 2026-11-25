@@ -1022,7 +1022,7 @@ class Director:
     def _takeover(self) -> None:
         """The federal takeover: the federal report, the patrol units comply, or argue, are reassured and then comply. Once per
         pursuit: when the feds first come in (felony level 5, or the first interceptor or SWAT truck, from level 1 against a car
-        that reaches 190 mph), not again when the level then reaches 5."""
+        that reaches 195 mph), not again when the level then reaches 5."""
         if self.takeover_said:
             return
         if self.searching:  # the cops have lost him: the feds come in when he is found again
@@ -1409,11 +1409,19 @@ class Director:
             self.escaped = True
 
     def on_garage_in(self):
-        """The player drives into a garage (the Felony Rework prints it): whatever is playing stops, and no cooldown song starts
-        while he is inside, as the visit is what completes an escape."""
+        """The player drives into a garage (the Felony Rework prints it): it counts as an escape. A pending repair is completed by
+        the game (it prints "repaired"); in the search the suspect is treated as lost at once; the cooldown songs stay off while
+        he is inside, and the escaped song plays instead."""
         self.in_garage = True
-        if self.music.state.startswith("cooldown"):
-            self.want_music("idle")
+        if self.repair_pending:
+            return  # "repaired" follows
+        if self.in_pursuit and self.searching:
+            self.in_pursuit, self.searching, self.escaped = False, False, False
+            self.quiet()
+            self._lost_lines()
+            self.want_music("escaped")
+        else:
+            self.on_garage_enter()
 
     def on_garage_out(self):
         """Out of the garage: if the escape is still not complete (the car was not repaired) the cooldown songs come back."""
