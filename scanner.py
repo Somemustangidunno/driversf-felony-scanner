@@ -1008,7 +1008,7 @@ class Director:
         steps = [Step("self", "trafficstoprammed" if rammed else "trafficstopspeeding", "static" if rammed else None, model=model)]
         slow = self.st is not None and self.st["speed"] < 15
         if not rammed and slow and random.random() < 0.6:  # the cop's loudspeaker first: only to a car that could still pull over
-            steps.insert(0, Step("self", "bullhorn/closetoenemy"))
+            steps.insert(0, Step("self", "bullhorn/closetoenemy", model=model))  # the same cop as the line after it
         self.stop_warned, self.stop_fine = now(), False
         if rammed:  # the warning line (speeding) that started a moment ago is the wrong one now: the ram replaces it
             self.chatter.cancel_labels(("traffic stop",))
@@ -1313,6 +1313,7 @@ class Director:
         speed, nearest, chasers = float(d.get("speed", 0)), float(d.get("nearest", -1)), int(d.get("chasers", 0))
         before = self.st.get("damage", 0.0) if self.st else 0.0
         self.st = {"t": t, "speed": speed, "damage": float(d.get("damage", 0)), "chasers": chasers, "nearest": nearest,
+                   "near": car_key(d["nearmodel"], d["near"]) if d.get("near", "0") != "0" and d.get("nearmodel", "0") != "0" else None,
                    "heading": float(d.get("heading", 0)), "rb": float(d.get("rb", -1))}
         if int(d.get("cut", 0)):
             self.cut_until = t + 2.0
@@ -1349,7 +1350,9 @@ class Director:
                 self.near_since = self.near_since or t
                 if t - self.near_since > 4:
                     action = "bullhorn/closetoenemy" if random.random() < 0.25 else "closetoenemy"
-                    self.say("close", 25, [Step("self", action)], label="cop close to the suspect")
+                    near = self.st["near"]  # the cop who is close is the one who says it (bullhorn included)
+                    self.touch(near)
+                    self.say("close", 25, [Step("self", action, model=near)], label="cop close to the suspect")
             else:
                 self.near_since = None
             if nearest > 150:
@@ -1676,7 +1679,7 @@ class Director:
         pool = [(1, "amb_onscene", 30, [Step("self", "onscene", callsign=True)], "unit on scene")]
         if near:
             pool += [
-                (3, "amb_close", 30, [Step("self", "closetoenemy")], "cop close to the suspect"),
+                (3, "amb_close", 30, [Step("self", "closetoenemy", model=st.get("near"))], "cop close to the suspect"),
                 (2, "amb_aggr", 40, [Step("self", "aggressive"), Step("other", "acknowledgegeneral")], "cops move in"),
                 (1, "amb_pass", 40, [Step("self", "passive"), Step("other", "acknowledgegeneral")], "cops hold back"),
             ]
