@@ -991,12 +991,13 @@ class Director:
         if self.chatter.ready(f"{key}:{unit}" if unit else key, cool):
             self.chatter.enqueue(steps, prio, age, label or key, interrupt, unit)
 
-    BURST_GAP = 1.2  # s between two hit or unit-down lines, however many units are hit
+    BURST_GAP = 1.2  # s between two unit-down lines, however many units are down
+    HIT_GAP = 10.0  # s after a unit has called out a hit before another unit calls one out
 
     def _burst_ok(self, kind: str) -> bool:
         """Hits and units down are not held back by the usual cooldown (each unit has its own), but not said on top of each other."""
         t = now()
-        if t - self.last_burst.get(kind, -1e9) < self.BURST_GAP:
+        if t - self.last_burst.get(kind, -1e9) < (self.HIT_GAP if kind == "hit" else self.BURST_GAP):
             return False
         self.last_burst[kind] = t
         return True
