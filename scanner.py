@@ -1203,11 +1203,11 @@ class Director:
             if not self.begun:  # a cop who is stopping him
                 if resp == "player" and force >= self.RAM_FORCE:
                     self.rammed_at = now()
-                    self._traffic_stop(True, d.get("model"))
+                    self._traffic_stop(True, car_key(d.get("model"), d.get("id")) if d.get("model") not in ("", "0", None) else None)
                     self.stop_acked = True
             elif resp == "player":
                 where = d.get("dir", "")  # which side of the cop was hit (the game's positions), "" when unknown
-                model = d.get("model", "")
+                model = car_key(d.get("model", ""), d.get("id") if d.get("id") != "0" else None)  # the very cop who was hit
                 if now() - self.hit_said.get(model, -1e9) >= self.HIT_COOLDOWN:  # a unit that was hit does not report it again for a while
                     self.hit_said[model] = now()
                     self.say("copsrammed", 6, [Step("self", "rammed", "static", model=model if model not in ("", "0") else None, tags=(where,) if where else ())],
@@ -1215,7 +1215,7 @@ class Director:
             elif self.chatter.kinds.get(d.get("model", "")) == "rhino":
                 self.say("rhinohit", 6, [Step("rhino", "rhinohit")], prio=P_IMPORTANT, age=4, label="rhino hit the suspect")
             else:
-                cop = d.get("model") if d.get("model") not in ("", "0") else None  # the cop who hit him is the one who says it
+                cop = car_key(d["model"], d.get("id") if d.get("id") != "0" else None) if d.get("model") not in ("", "0", None) else None  # the cop who hit him is the one who says it
                 self.say("copram", 6, [Step("self", "rammedenemy", model=cop)], prio=P_IMPORTANT, age=4, label="suspect hit by a cop")
         elif with_ == "traffic" and self.begun and resp == "player":
             self.say("hittraffic", 10, [Step("self", "hittraffic")], age=5, label="suspect hit traffic")

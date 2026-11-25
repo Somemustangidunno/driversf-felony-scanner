@@ -1,0 +1,14 @@
+[Scanner] alive
+Presence set to Trying To Lose The Cops
+GETAWAY CONSIDERED RESISTING ARREST
+getawaysettings changed to Heat2
+[Scanner] car joined id=A1 model=269
+[Scanner] car joined id=A2 model=269
+[Scanner] car joined id=A3 model=269
+#wait 25
+[Scanner] collision with=cop resp=player force=4000 model=269 dir=rear id=A2
+#wait 12
+[Scanner] cop_wrecked model=269 id=A2
+#wait 15
+[Scanner] collision with=cop resp=other force=4000 model=269 dir= id=A3
+#wait 10
