@@ -1,0 +1,20 @@
+[Scanner] alive
+Presence set to Trying To Lose The Cops
+GETAWAY CONSIDERED RESISTING ARREST
+getawaysettings changed to Heat5
+[Scanner] state heat=5 speed=40.0 damage=0.10 chasers=8 nearest=60 heading=0.00 rb=-1 cut=0
+#wait 20
+[Scanner] cross model=265
+[Scanner] unit model=265 kind=corvette
+Chaser joined: model 265
+[Scanner] cross here
+#wait 10
+[Scanner] cross others=1
+Chaser joined: model 265
+#wait 6
+Chaser joined: model 265
+#wait 6
+Chaser joined: model 265
+#wait 6
+Chaser joined: model 265
+#wait 20

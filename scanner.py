@@ -112,6 +112,7 @@ PATTERNS = [
     (re.compile(r"\[Scanner\] alive"), "alive"),
     (re.compile(r"\[Scanner\] state rule raises"), "state_rule"),
     (re.compile(r"\[Scanner\] cross model=(\d+)"), "cross_armed"),
+    (re.compile(r"\[Scanner\] cross others=(\d+)"), "cross_others"),
     (re.compile(r"\[Scanner\] cross here"), "cross_here"),
     (re.compile(r"\[Scanner\] cross gone"), "cross_gone"),
     (re.compile(r"\[Scanner\] garage in"), "garage_in"),
@@ -586,6 +587,7 @@ class Chatter:
         self.heat = 0
         self.jam_until = 0.0  # comms are jammed: every unit plays static
         self.cross_models: set[str] = set()  # the model of Cross's car while he is in (or about to join) the chase: it speaks with his voice
+        self.cross_others = 0  # other Corvettes in the chase beside Cross (level 5 and up): the game names the model only, so a line of that model is his by the odds
         self.jam_open = False  # ...and stay jammed past that until dispatch's "comms back" line has played (or JAM_GRACE passes)
         self.busy = False  # a sequence is being played (or its gap is running)
         self.current: dict | None = None
@@ -595,7 +597,7 @@ class Chatter:
     def unit_voice(self, model: str | None) -> str:
         if model is None and self.active:
             model = random.choice(self.active)
-        if model in self.cross_models:  # Cross himself, at any level (the federal voices from level 5 are not his)
+        if model in self.cross_models and random.random() * (1 + self.cross_others) < 1:  # Cross himself, at any level (the federal voices from level 5 are not his)
             return "cross"
         # from felony level 5 only the federal voices talk; an interceptor or SWAT truck is always federal, the Corvette and the
         # patrol cars keep the patrol voices
@@ -1544,12 +1546,16 @@ class Director:
         self.chatter.cross_models.add(str(model))
         self.chatter.units[str(model)] = "cross"
 
+    def on_cross_others(self, n):
+        self.chatter.cross_others = int(n)
+
     def on_cross_here(self):
         self.cross_here = True
 
     def on_cross_gone(self):
         self.cross_here = False
         self.chatter.cross_models.clear()
+        self.chatter.cross_others = 0
         self.chatter.units = {m: v for m, v in self.chatter.units.items() if v != "cross"}
 
     def on_state_rule(self):
