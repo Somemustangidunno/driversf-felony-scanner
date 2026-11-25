@@ -74,10 +74,9 @@ DEFAULTS = {
     "ambient_cooldown_scale": 0.6,
     "after_pursuit_quiet_seconds": 30,
     # lines whose transcript (tools/index_lines.py) matches one of these regular expressions are never played: the game has
-    # no air support, no spike strips and one suspect
+    # no spike strips and one suspect (talk of the helicopter is not blocked: tools/tag_lines.py tags it "air", and only the helicopter's own situations ask for it)
     "line_blacklist": [
-        r"\bair (support|unit|one|two)\b", r"\b(chopper|choppers|helicopter|helicopters|copter|eagle|bird|birds)\b",
-        r"\beye in the sky\b", r"\bspike", r"\b10-?67\b", r"\bbarrel", r"\b(EMP|jammer)\b",
+        r"\bspike", r"\b10-?67\b", r"\bbarrel", r"\b(EMP|jammer)\b",
         r"\bmultiple (suspect |target )?(vehicles|suspects|targets)\b", r"\bboth (vehicles|suspects)\b", r"\bknocked out\b",
     ],
     "lines_index": "lines_index.jsonl",
@@ -112,6 +111,9 @@ PATTERNS = [
     (re.compile(r"GAMESTATE>Game Started"), "session_start"),
     (re.compile(r"\[Scanner\] alive"), "alive"),
     (re.compile(r"\[Scanner\] state rule raises"), "state_rule"),
+    (re.compile(r"\[Scanner\] cross model=(\d+)"), "cross_armed"),
+    (re.compile(r"\[Scanner\] cross here"), "cross_here"),
+    (re.compile(r"\[Scanner\] cross gone"), "cross_gone"),
     (re.compile(r"\[Scanner\] garage in"), "garage_in"),
     (re.compile(r"\[Scanner\] garage out"), "garage_out"),
     (re.compile(r"Presence set to Trying To Lose The Cops"), "pursuit_start"),
@@ -202,6 +204,8 @@ class Library:
 
     def pick(self, profile: str, action: str, want: tuple = ()) -> Path | None:
         want = tuple(w for w in want if w != "spikes")  # the game has no spike strips: never asked for
+        required = {w[1:] for w in want if w.startswith("=")}  # "=air": only a line with that tag will do (else this voice has none)
+        want = tuple(w.lstrip("=") for w in want)
         """A clip of a folder. A line the index tagged (RESTRICTED: it names spikes, an opening on one side ...) is played only
         when `want` holds its tag; with tags in `want`, the lines that have one are the ones chosen when there are any."""
         files = self.files(profile, action)
@@ -211,6 +215,10 @@ class Library:
             files = [f for f in files if not tagged(f) or set(tagged(f)) <= set(want)]
             hit = [f for f in files if tagged(f) and set(tagged(f)) & set(want)]
             files = hit or files
+            if required:
+                files = [f for f in files if set(tagged(f)) & required]
+        elif required:
+            return None
         if not files:
             return None
         fresh = [f for f in files if f not in self.recent] or files
@@ -550,6 +558,7 @@ CORE = (
 ).split()
 
 
+IDLE_TALK_SHARE = 0.85  # of the free-roam dispatch talk that is not the rare dispatch exchange: idle talk; the rest reports crimes
 BACKUP_MAX_CHASERS = 10  # the most cars the game puts in a chase (felonygetawaydata: maximumNumberOfChasers)
 JAM_GRACE = 14.0  # how long after a jam the units stay on static when dispatch's "comms back" line has not played
 
@@ -576,6 +585,7 @@ class Chatter:
         self.fed_units: dict[str, str] = {}
         self.heat = 0
         self.jam_until = 0.0  # comms are jammed: every unit plays static
+        self.cross_models: set[str] = set()  # the model of Cross's car while he is in (or about to join) the chase: it speaks with his voice
         self.jam_open = False  # ...and stay jammed past that until dispatch's "comms back" line has played (or JAM_GRACE passes)
         self.busy = False  # a sequence is being played (or its gap is running)
         self.current: dict | None = None
@@ -585,6 +595,8 @@ class Chatter:
     def unit_voice(self, model: str | None) -> str:
         if model is None and self.active:
             model = random.choice(self.active)
+        if model in self.cross_models:  # Cross himself, at any level (the federal voices from level 5 are not his)
+            return "cross"
         # from felony level 5 only the federal voices talk; an interceptor or SWAT truck is always federal, the Corvette and the
         # patrol cars keep the patrol voices
         if self.feds and (self.heat >= 5 or self.kinds.get(model or "") in ("interceptor", "swat")):
@@ -839,6 +851,10 @@ class Director:
         self.intro_at = 0.0  # a chase that began with a spot: when its intro is due
         self.feds_here = False  # an interceptor or a SWAT truck is in this pursuit
         self.takeover_said = False  # the federal takeover was announced in this pursuit
+        self.cross_here = False  # Cross's car is in the chase
+        self.heli = None  # the helicopter on station: a dict (see _heli_spawn); it is no unit of the game, only a voice
+        self.heli_used: set[int] = set()  # the felony levels it has been here for (or gone down): once per level
+        self.heli_next_roll = 0.0
         self.state_rule = False  # the game raised the felony level to 3 for a fast car: the state units' announcement is due
         self.takeover_waits = False  # the feds are in, but the suspect is being searched for: announced when he is found
         self.hit_said: dict[str, float] = {}  # unit model -> when it last reported being hit
@@ -934,6 +950,7 @@ class Director:
         self.next_ambient = now() + 12
         self.chatter.units.clear()
         self.chatter.active.clear()
+        self.chatter.cross_models.clear()
         self.music.choose_theme()
 
     def _begin(self, intro: bool = True) -> bool:
@@ -1193,8 +1210,8 @@ class Director:
             return
         answer = "dispatchacknowledgerequest" if outcome else "dispatchdenyrequest"
         steps = [Step("self", "roadblockdeployed", tags=("request",)), Step("dispatch", answer)]
-        if not outcome:
-            steps.append(Step("self", "denyrequest"))
+        if not outcome:  # Cross, when he is in the chase, answers the refusal himself
+            steps.append(Step("cross", "denybackupacknowledge", tags=("roadblock",)) if self.cross_here else Step("self", "denyrequest"))
         self.chatter.enqueue(steps, P_IMPORTANT, 10, "roadblock requested, " + ("approved" if outcome else "denied"))
 
     def on_roadblock_layout(self):
@@ -1456,6 +1473,85 @@ class Director:
                 self.want_music("cooldown_low")
             self.escaped = True
 
+    # -- the helicopter: not a unit of the game, a voice (the "air" profile) that comes now and then at felony level 3 and up
+    def _heli_cfg(self, key: str, default: float) -> float:
+        return float(self.cfg.get(key, default))
+
+    def _heli_tick(self, t: float) -> None:
+        if self.heli is not None:
+            self._heli_run(t)
+            return
+        if self.heat < 3 or self.heat in self.heli_used or self.searching:
+            return
+        if self.heli_next_roll == 0.0:
+            self.heli_next_roll = t + self._heli_cfg("heli_roll_seconds", 120)
+            return
+        if t < self.heli_next_roll:
+            return
+        self.heli_next_roll = t + self._heli_cfg("heli_roll_seconds", 120)
+        if random.random() < self._heli_cfg("heli_chance", 1 / 3):
+            self._heli_spawn(t)
+        elif random.random() < self._heli_cfg("heli_denial_voiced", 0.3):  # a refusal is not said at every roll
+            steps = [Step("self", "requestbackup", tags=("=air",)), Step("dispatch", "denybackup")]
+            self.chatter.enqueue(steps, P_AMBIENT, 10, "air support requested, denied")
+
+    def _heli_spawn(self, t: float) -> None:
+        """Dispatch approves the request, then the helicopter comes: it stays 2 to 3 minutes (5 to 6 from felony level 5), says its
+        lines, and goes. Whether it has a midair collision (it stays) or goes down (it leaves, and does not come back at this level) is
+        decided now, for about the middle of its stay."""
+        level = self.heat
+        stay = random.uniform(300, 360) if level >= 5 else random.uniform(120, 180)
+        arrive = t + 14  # the request and the answer first
+        mid = arrive + stay * random.uniform(0.45, 0.55)
+        down = random.random() < self._heli_cfg("heli_down", 0.003)
+        collide = (not down) and random.random() < self._heli_cfg("heli_collide", 0.015)
+        self.heli = {"arrive": arrive, "until": arrive + stay, "arrived": False, "warned": False, "next_talk": 0.0,
+                     "down_at": mid if down else None, "collide_at": mid if collide else None}
+        self.heli_used.add(level)
+        say_log(f"air support approved: stays {stay:.0f} s" + (", will go down" if down else "") + (", midair collision" if collide else ""))
+        steps = [Step("self", "requestbackup", tags=("=air",)), Step("dispatch", "backupontheway", tags=("=air",))]
+        self.chatter.enqueue(steps, P_IMPORTANT, 10, "air support requested, approved")
+
+    def _heli_run(self, t: float) -> None:
+        h = self.heli
+        if not h["arrived"]:
+            if t >= h["arrive"]:
+                h["arrived"] = True
+                h["next_talk"] = t + random.uniform(20, 40)
+                self.chatter.enqueue([Step("air", "initialize")], P_IMPORTANT, 12, "helicopter on station")
+            return
+        if h["down_at"] is not None and t >= h["down_at"]:
+            self.heli = None  # gone down: its level is used up
+            self.chatter.enqueue([Step("air", "wreck")], P_IMPORTANT, 12, "helicopter going down")
+            return
+        if h["collide_at"] is not None and t >= h["collide_at"]:
+            h["collide_at"] = None
+            self.chatter.enqueue([Step("air", "hit", tags=("=minor",))], P_IMPORTANT, 12, "helicopter midair collision")
+        if not h["warned"] and t >= h["until"] - 25:
+            h["warned"] = True
+            self.chatter.enqueue([Step("air", "lowonfuel")], P_AMBIENT, 15, "helicopter low on fuel")
+        if t >= h["until"]:
+            self.heli = None
+            self.chatter.enqueue([Step("air", "disengaging")], P_AMBIENT, 15, "helicopter disengaging")
+            return
+        if t >= h["next_talk"] and not self.searching and not self.chatter.queue and not self.chatter.busy:
+            h["next_talk"] = t + random.uniform(30, 60)
+            action = random.choices(["spottedenemy", "foundenemy", "identify", "badweather"], weights=[4, 2, 1, 0.5])[0]
+            self.chatter.enqueue([Step("air", action)], P_AMBIENT, 12, "helicopter talk")
+
+    def on_cross_armed(self, model):
+        """The game is about to put Cross in a Corvette ZR1 into the chase: that model speaks with his voice from now on."""
+        self.chatter.cross_models.add(str(model))
+        self.chatter.units[str(model)] = "cross"
+
+    def on_cross_here(self):
+        self.cross_here = True
+
+    def on_cross_gone(self):
+        self.cross_here = False
+        self.chatter.cross_models.clear()
+        self.chatter.units = {m: v for m, v in self.chatter.units.items() if v != "cross"}
+
     def on_state_rule(self):
         """The game raised the felony level to 3 for a car that can reach 170 mph (the level change follows)."""
         self.state_rule = True
@@ -1512,6 +1608,8 @@ class Director:
             self.intro_at = 0.0
             if self.in_pursuit and (self.music.pending or self.music.state) == "idle":
                 self.want_music("intro")
+        if self.in_pursuit and self.begun:
+            self._heli_tick(t)
         if self.resume_cooldown_at and t >= self.resume_cooldown_at:
             self.resume_cooldown_at = 0.0
             if self.repair_pending and not self.in_pursuit and not self.in_garage:
@@ -1572,7 +1670,7 @@ class Director:
             if room:
                 self.backup_coming = self.joins
             else:
-                steps.append(Step("self", "denybackupacknowledge"))
+                steps.append(Step("cross", "denybackupacknowledge", tags=("backup",)) if self.cross_here else Step("self", "denybackupacknowledge"))
             label = "backup requested, " + ("approved" if room else "denied")
         self.say(key, cool * self.cfg["ambient_cooldown_scale"], steps, prio=P_AMBIENT, label=label)
 
@@ -1581,7 +1679,7 @@ class Director:
         if now() >= self.next_dispatch_idle and r < 0.5:  # one clip holds a cop and dispatch talking: rare
             self.next_dispatch_idle = now() + random.uniform(*self.cfg["dispatch_idle_seconds"])
             steps = [Step("dispatch", "dispatchidletalk")]
-        elif r < 0.3:
+        elif r < IDLE_TALK_SHARE:
             steps = [Step("dispatch", "idletalk")]
         else:
             call = random.choice(["dispatchcallspeeding", "dispatchcallhitandrun", "dispatchcallstreetracing", "dispatchcalldamagetoproperty"])

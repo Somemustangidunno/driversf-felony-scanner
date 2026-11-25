@@ -58,6 +58,15 @@ RULES = {
 FILE_RULES = {
     ("dispatch", "heat3"): {"inbound": r"^temp", "level": r"^copspeech\.big60\d\d", "control": r"^copspeech\.big53\d\d"},
     ("dispatch", "heat5"): {"inbound": r"^temp", "level": r"^copspeech\.big60\d\d", "control": r"^copspeech\.big53\d\d"},
+    # the helicopter's collision folder holds minor bumps (it carries on) and serious ones (it may have to put down): only the minor ones are asked for
+    ("air", "hit"): {"minor": r"^(copspeech\.big(7087|7088|7092|7093|7094|7095|7173|7174)\.mp3|undercover1(_part(2|5|6|7|8|9|10))?\.mp3)$"},
+    # Cross's answers to a denied request share one folder: 8232-8251 ask for backup, 8264-8281 for a roadblock; the last two
+    # ("call me on the district", "call the other districts") fit either and are never asked for (tagged multi)
+    ("cross", "denybackupacknowledge"): {
+        "backup": r"^copspeech\.big82(3\d|4\d|5[01])\.mp3$",
+        "roadblock": r"^copspeech\.big82(6\d|7\d|80|81)\.mp3$",
+        "multi": r"^copspeech\.big828[23]\.mp3$",
+    },
 }
 
 
@@ -68,6 +77,12 @@ MULTI_ACTIONS = (
     "trafficstopspeeding trafficstoprammed pursuitstartwanted pursuitstartranaway foundenemy rammed rammedenemy closetoenemy enemycrashed "
     "onscene responding aggressive passive losing busting bustevaded fine arrest identify lost"
 ).split()
+
+
+# Lines that talk of the helicopter ("air support", "fast air", the chopper, the bird, aerial surveillance): tagged "air", asked for by
+# the helicopter's own exchanges (the request for air support, dispatch's answer ...) and by nothing else.
+AIR = (r"\bair (support|unit|one|two|cover|five|three)\b|\bfast air\b|\b(chopper|choppers|helicopter|helicopters|copter|eagle|bird|birds)\b"
+       r"|\boverwatch\b|\baerial\b|\beye in the sky\b")
 
 
 def main() -> None:
@@ -83,6 +98,8 @@ def main() -> None:
         voice, action, name = (row["f"].split("/") + ["", "", ""])[:3]
         found = [t for t, rx in RULES.get(action, {}).items() if re.search(rx, row.get("t", ""), re.I)]
         found += [t for t, rx in FILE_RULES.get((voice, action), {}).items() if re.search(rx, name)]
+        if voice != "air" and re.search(AIR, row.get("t", ""), re.I):
+            found.append("air")
         if action in MULTI_ACTIONS and re.search(MULTI, row.get("t", ""), re.I):
             found.append("multi")
         if found:

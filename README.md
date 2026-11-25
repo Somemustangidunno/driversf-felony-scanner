@@ -8,6 +8,10 @@ game's `Driver.log`. It runs next to the game and mixes over its sound; it chang
   being busted or wrecked or escaping. It follows the structure of the Unit Vehicles addon's radio (key-up chirp, static
   or an emergency tone before some lines, follow-up chains such as *damaged check-in then the damaged unit's reply*, the
   level-5 federal takeover with its arguing and reassurance), and adds free-roam dispatch talk.
+- **Helicopter**: not a unit of the game, a voice: from felony level 3 up it has a 1 in 3 chance every 2 minutes to be requested (dispatch
+  approves; a refusal is only voiced now and then), stays 2 to 3 minutes (5 to 6 from level 5), talks, and leaves; once per level; it may have
+  a midair collision (1.5%, it stays) or go down (0.3%, it leaves), decided when it comes and happening about halfway through its stay.
+- **Cross**: when the game says Cross's Corvette is in the chase he speaks with his own voice, and answers a refused roadblock or backup.
 - **Music**: intro, shuffled heat songs, a transition on a felony level change, cooldown (high while the cops are
   losing you, low after), busted and escaped, from a Unit Vehicles music theme. The music ducks while a line is spoken,
   and songs follow each other without a pause.
