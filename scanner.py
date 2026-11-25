@@ -1592,7 +1592,7 @@ class Director:
         self.chatter.cross_keys.clear()
 
     def on_state_rule(self):
-        """The game raised the felony level to 3 for a car that can reach 170 mph (the level change follows)."""
+        """The game raised the felony level to 3 for a car that can reach 175 mph (the level change follows)."""
         self.state_rule = True
 
     def on_garage_in(self):
