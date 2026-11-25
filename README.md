@@ -8,7 +8,7 @@ game's `Driver.log`. It runs next to the game and mixes over its sound; it chang
   being busted or wrecked or escaping. It follows the structure of the Unit Vehicles addon's radio (key-up chirp, static
   or an emergency tone before some lines, follow-up chains such as *damaged check-in then the damaged unit's reply*, the
   level-5 federal takeover with its arguing and reassurance), and adds free-roam dispatch talk.
-- **Helicopter**: not a unit of the game, a voice: from felony level 3 up it has a 1 in 3 chance every 2 minutes to be requested (dispatch
+- **Helicopter**: not a unit of the game, a voice: from felony level 3 up it has a 1 in 3 chance every 2 minutes to be requested (dispatch It has no timer of its own: its lines are in the ambient talk with their weights (and the air voice says part of the generic unit lines it has recordings of: stunts, losing the suspect, roadblocks, a situation report), now and then it asks a damaged unit "you guys okay down there?".
   approves; a refusal is only voiced now and then), stays 2 to 3 minutes (5 to 6 from level 5), talks, and leaves; once per level; it may have
   a midair collision (1.5%, it stays) or go down (0.3%, it leaves), decided when it comes and happening about halfway through its stay.
 - **Cross**: when the game says Cross's Corvette is in the chase he speaks with his own voice, and answers a refused roadblock or backup.
@@ -77,3 +77,5 @@ damage=.. chasers=.. nearest=.. heading=.. rb=.. cut=..` every 1.5 s of a pursui
 
 MIT (see `LICENSE`). The chatter structure is modelled on the Unit Vehicles addon's radio behaviour (reimplemented, no
 code copied); its recordings are its authors'.
+
+- **Playing as a cop**: the game's cop pursuit prints `[Scanner] cop start` / `cop end how=busted|wrecked|escaped`, a state line about the suspect and the same events, so the music and the talk are those of the suspect's pursuit (the suspect is "the player"); when he gets away it is over (his lost lines and the escaped music).

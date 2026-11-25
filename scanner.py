@@ -114,6 +114,8 @@ PATTERNS = [
     (re.compile(r"GAMESTATE>Game Started"), "session_start"),
     (re.compile(r"\[Scanner\] alive"), "alive"),
     (re.compile(r"\[Scanner\] state rule raises"), "state_rule"),
+    (re.compile(r"\[Scanner\] cop start"), "cop_start"),
+    (re.compile(r"\[Scanner\] cop end how=(\w+)"), "cop_end"),
     (re.compile(r"\[Scanner\] cross model=(\d+)"), "cross_armed"),
     (re.compile(r"\[Scanner\] cross here(?: id=(\S+))?"), "cross_here"),
     (re.compile(r"\[Scanner\] cross gone"), "cross_gone"),
@@ -549,6 +551,12 @@ class Music:
 # --- the chatter -----------------------------------------------------------------------------------------------------
 
 
+AIR_KEY = "AIR@helicopter"  # the helicopter as a speaker: its voice is the profile "air"
+# the unit lines the helicopter says too (it has recordings of them): it reports what it sees from above
+AIR_SELF_ACTIONS = frozenset({"stuntjump", "stuntroll", "stuntspin", "losing", "bustevaded", "enemycrashed", "hittraffic", "sitrep",
+                              "aggressive", "passive", "foundenemy", "roadblockdeployed", "roadblockhit", "roadblockmissed"})
+
+
 def car_key(model, car=None):
     """A chaser is told apart by its car (the id the game script gives the vehicle), not only by its model: `model@car`."""
     return f"{model}@{car}" if car else model
@@ -604,6 +612,8 @@ class Chatter:
         self.jam_until = 0.0  # comms are jammed: every unit plays static
         self.cross_models: set[str] = set()  # the model of Cross's car while he is in (or about to join) the chase: it speaks with his voice
         self.cross_keys: set[str] = set()  # Cross's car, once the game has told which it is
+        self.air_on = False  # the helicopter is on station: it speaks for part of the unit lines
+        self.air_share = 0.22  # the share of a generic unit line it says while it is there
         self.jam_open = False  # ...and stay jammed past that until dispatch's "comms back" line has played (or JAM_GRACE passes)
         self.busy = False  # a sequence is being played (or its gap is running)
         self.current: dict | None = None
@@ -614,13 +624,15 @@ class Chatter:
         """Which car speaks: a car named as such, else one of the cars of that model in the chase (any car for no one in particular)."""
         if model is None:
             return random.choice(self.active) if self.active else None
-        if "@" in model:
+        if "@" in model:  # (a car named as such, or the helicopter)
             return model
         same = [k for k in self.active if car_model(k) == model]
         return random.choice(same) if same else model
 
     def unit_voice(self, model: str | None) -> str:
         model = self.resolve(model)
+        if model == AIR_KEY:
+            return "air"
         if model in self.cross_keys or (not self.cross_keys and car_model(model) in self.cross_models):  # Cross himself, at any level (the federal voices from level 5 are not his)
             return "cross"
         # from felony level 5 only the federal voices talk; an interceptor or SWAT truck is always federal, the Corvette and the
@@ -706,12 +718,24 @@ class Chatter:
         self.cool[key] = now() + seconds
         return True
 
-    def enqueue(self, steps: list[Step], prio: int = P_EVENT, max_age: float = 10.0, label: str = "", interrupt: bool = False) -> None:
+    def cancel_unit(self, unit: str) -> None:
+        """A unit is down: its hit line is dropped from the queue and stopped if it is being said."""
+        with self.cv:
+            self.queue = [q for q in self.queue if not (q.get("unit") == unit and q["prio"] == P_HIT)]
+            cur = self.current
+            if cur is not None and cur.get("unit") == unit and cur["prio"] == P_HIT:
+                cur["abort"] = True
+
+    def enqueue(self, steps: list[Step], prio: int = P_EVENT, max_age: float = 10.0, label: str = "", interrupt: bool = False,
+                unit: str | None = None) -> None:
         if not self.cfg.get("chatter", True):
             return
         for step in steps:  # the car that speaks is settled now, so every pick of its voice agrees
             if step.model:
                 step.model = self.resolve(step.model)
+            elif step.voice == "self" and self.air_on and step.action in AIR_SELF_ACTIONS and self.lib.has("air", step.action) \
+                    and random.random() < self.air_share:
+                step.model = AIR_KEY  # the helicopter says it, like any unit would
         if P_EVENT <= prio < P_CRITICAL:
             max_age = min(max_age, NONCRITICAL_WAIT)
         with self.cv:
@@ -723,7 +747,8 @@ class Chatter:
                     return
                 self.queue.remove(lowest)
             self.queue.append(
-                {"steps": steps, "prio": prio, "born": now(), "max_age": max_age, "gen": self.generation, "label": label, "abort": False, "yield": False}
+                {"steps": steps, "prio": prio, "born": now(), "max_age": max_age, "gen": self.generation, "label": label, "abort": False, "yield": False,
+                 "unit": unit}
             )
             cur = self.current
             if cur is not None:
@@ -902,15 +927,19 @@ class Director:
             self.in_cutscene = False
             self.spotted_until = 0.0
         self.intro_at = 0.0  # a chase that began with a spot: when its intro is due
+        self.cop_mode = False  # the player is a cop in this pursuit (the suspect is the AI car the state lines are about)
         self.feds_here = False  # an interceptor or a SWAT truck is in this pursuit
         self.takeover_said = False  # the federal takeover was announced in this pursuit
         self.cross_here = False  # Cross's car is in the chase
         self.heli = None  # the helicopter on station: a dict (see _heli_spawn); it is no unit of the game, only a voice
+        self.chatter.air_on = False
         self.heli_used: set[int] = set()  # the felony levels it has been here for (or gone down): once per level
         self.heli_next_roll = 0.0
         self.state_rule = False  # the game raised the felony level to 3 for a fast car: the state units' announcement is due
         self.takeover_waits = False  # the feds are in, but the suspect is being searched for: announced when he is found
         self.hit_said: dict[str, float] = {}  # unit model -> when it last reported being hit
+        self.wrecked_at: dict[str, float] = {}  # car -> when it was wrecked: a unit that is down says nothing about being hit
+        self.last_burst: dict[str, float] = {}
         self.fine_paid = False  # the "escaped" prompt that follows is a paid fine
         self.reported_spot = False  # a patrol cop recognised a reported vehicle: he found a wanted suspect, there is no traffic stop
         self.stop_acked = False  # dispatch has acknowledged a traffic stop
@@ -943,11 +972,22 @@ class Director:
         self.chatter.jam_open = False
 
     # -- helpers
-    def say(self, key, cool, steps, prio=P_EVENT, age=10.0, label="", interrupt=False):
+    def say(self, key, cool, steps, prio=P_EVENT, age=10.0, label="", interrupt=False, unit=None):
+        """unit: the car the line is about (a hit, a unit down): its cooldown is its own, so another unit's line is not held back by it."""
         if now() < self.cut_until and not self.cut_events:
             return  # a cutscene is running (known only from the state line: the talk is dropped)
-        if self.chatter.ready(key, cool):
-            self.chatter.enqueue(steps, prio, age, label or key, interrupt)
+        if self.chatter.ready(f"{key}:{unit}" if unit else key, cool):
+            self.chatter.enqueue(steps, prio, age, label or key, interrupt, unit)
+
+    BURST_GAP = 1.2  # s between two hit or unit-down lines, however many units are hit
+
+    def _burst_ok(self, kind: str) -> bool:
+        """Hits and units down are not held back by the usual cooldown (each unit has its own), but not said on top of each other."""
+        t = now()
+        if t - self.last_burst.get(kind, -1e9) < self.BURST_GAP:
+            return False
+        self.last_burst[kind] = t
+        return True
 
     def want_music(self, state: str) -> None:
         if self.in_garage and state.startswith("cooldown"):  # in a garage the cooldown songs stay off (the escape is being completed)
@@ -1007,6 +1047,28 @@ class Director:
         self.chatter.cross_keys.clear()
         self.music.choose_theme()
 
+    def on_cop_start(self):
+        """A pursuit where the player is the cop: it begins at once (no warning phase, no spotted sequence), the suspect is the AI car."""
+        self.on_pursuit_start()
+        self.cop_mode = True
+        self.spotted_until = 0.0
+        self._update_hold()
+        self._begin()
+
+    def on_cop_end(self, how):
+        """The suspect is busted or wrecked (in custody) or got away (all chasers down, the area left, the escape timer): when he is
+        gone it is over, no search and no cooldown."""
+        if not self.in_pursuit:
+            return
+        self.in_pursuit, self.searching = False, False
+        self.quiet()
+        if how in ("busted", "wrecked"):
+            self.say("busted", 5, [Step("self", "arrest"), Step("dispatch", "arrestacknowledge")], prio=P_CRITICAL, age=15, label="suspect in custody")
+            self.want_music("busted")
+        else:
+            self._lost_lines()
+            self.want_music("escaped")
+
     def _begin(self, intro: bool = True) -> bool:
         """The chase proper starts (the game says the suspect is resisting arrest, or the felony level reaches 1): the
         intro and the opening lines. Until then a cop only warns (a traffic stop). True when it began just now."""
@@ -1038,9 +1100,6 @@ class Director:
             model = self.chatter.active[0]  # one cop is stopping him: it is he who speaks
         self.chatter.ensure_voice(model, ("trafficstopspeeding", "trafficstoprammed"))
         steps = [Step("self", "trafficstoprammed" if rammed else "trafficstopspeeding", "static" if rammed else None, model=model)]
-        slow = self.st is not None and self.st["speed"] < 15
-        if not rammed and slow and random.random() < 0.6:  # the cop's loudspeaker first: only to a car that could still pull over
-            steps.insert(0, Step("self", "bullhorn/closetoenemy", model=model))  # the same cop as the line after it
         self.stop_warned, self.stop_fine = now(), False
         if rammed:  # the warning line (speeding) that started a moment ago is the wrong one now: the ram replaces it
             self.chatter.cancel_labels(("traffic stop",))
@@ -1199,19 +1258,23 @@ class Director:
         self.touch(model)
         if self.begun:
             answer = "damaged" if self.chatter.lib.has(self.chatter.unit_voice(self.chatter.resolve(model)), "damaged") else "acknowledgegeneral"  # (a "copy", "10-4")
-            self.say("damaged", 45, [Step("other", "damagedcheckin"), Step("self", answer, model=model)], label="damaged check-in")
+            asker = "air" if self.heli is not None and self.heli["arrived"] and random.random() < 0.3 else "other"  # "you guys okay down there?"
+            self.say("damaged", 45, [Step(asker, "damagedcheckin"), Step("self", answer, model=model)], label="damaged check-in")
 
     def on_cop_wrecked(self, model, car=None):
         model = car_key(model, car)
         self.touch(model)
         t = now()
         self.wrecks.append(t)
-        if len([w for w in self.wrecks if t - w < 25]) >= 2:
-            steps = [Step("self", "multipleunitsdown", "static", model=model, under=True), Step("dispatch", "dispatchmultipleunitsdownacknowledge")]
-            self.chatter.cool.pop("wreck", None)
-            self.say("wreck", 6, steps, prio=P_CRITICAL, age=25, label="multiple units down", interrupt=True)
-        else:
-            self.say("wreck", 6, [Step("self", "wreck", "static", model=model, under=True)], prio=P_CRITICAL, age=25, label="unit down", interrupt=True)
+        self.wrecked_at[model] = t
+        self.chatter.cancel_unit(model)  # what it was going to say about being hit is out of date
+        if self._burst_ok("wreck"):
+            if len([w for w in self.wrecks if t - w < 25]) >= 2:
+                steps = [Step("self", "multipleunitsdown", "static", model=model, under=True), Step("dispatch", "dispatchmultipleunitsdownacknowledge")]
+                self.say("wreck", 60, steps, prio=P_CRITICAL, age=25, label="multiple units down", interrupt=True, unit=model)
+            else:
+                self.say("wreck", 60, [Step("self", "wreck", "static", model=model, under=True)], prio=P_CRITICAL, age=25, label="unit down",
+                         interrupt=True, unit=model)
         self.forget(model)
 
     def on_dismissed(self, model, car=None):
@@ -1220,7 +1283,7 @@ class Director:
         self.forget(model)
 
     # -- collisions
-    HIT_COOLDOWN = 20.0  # s between two hit reports of one unit
+    HIT_COOLDOWN = 12.0  # s between two hit reports of one unit
     RAM_FORCE = 2500.0  # a hit on a cop that is stopping the driver counts as a ram from this force (a scrape of 200 to 1300 does not)
     RAM_WINDOW = 6.0  # s a ram counts for the cop's warning line
 
@@ -1241,15 +1304,18 @@ class Director:
             elif resp == "player":
                 where = d.get("dir", "")  # which side of the cop was hit (the game's positions), "" when unknown
                 model = car_key(d.get("model", ""), d.get("id") if d.get("id") != "0" else None)  # the very cop who was hit
-                if now() - self.hit_said.get(model, -1e9) >= self.HIT_COOLDOWN:  # a unit that was hit does not report it again for a while
+                if model in self.wrecked_at:
+                    pass  # a unit that is down does not tell about the hit that did it
+                elif now() - self.hit_said.get(model, -1e9) >= self.HIT_COOLDOWN and self._burst_ok("hit"):  # a unit that was hit does not report it again for a while
                     self.hit_said[model] = now()
                     self.say("copsrammed", 6, [Step("self", "rammed", "static", model=model if model not in ("", "0") else None, tags=(where,) if where else ())],
-                             prio=P_HIT, age=3, interrupt=True, label="cop rammed by the suspect" + (f" ({where})" if where else ""))
+                             prio=P_HIT, age=3, interrupt=True, label="cop rammed by the suspect" + (f" ({where})" if where else ""), unit=model)
             elif self.chatter.kinds.get(d.get("model", "")) == "rhino":
                 self.say("rhinohit", 6, [Step("rhino", "rhinohit")], prio=P_IMPORTANT, age=4, label="rhino hit the suspect")
             else:
                 cop = car_key(d["model"], d.get("id") if d.get("id") != "0" else None) if d.get("model") not in ("", "0", None) else None  # the cop who hit him is the one who says it
-                self.say("copram", 6, [Step("self", "rammedenemy", model=cop)], prio=P_HIT, age=3, interrupt=True, label="suspect hit by a cop")
+                if cop not in self.wrecked_at and self._burst_ok("hit"):
+                    self.say("copram", 8, [Step("self", "rammedenemy", model=cop)], prio=P_HIT, age=3, interrupt=True, label="suspect hit by a cop", unit=cop)
         elif with_ == "traffic" and self.begun and resp == "player":
             self.say("hittraffic", 10, [Step("self", "hittraffic")], age=5, label="suspect hit traffic")
         elif with_ == "roadblock" and self.begun:
@@ -1587,11 +1653,12 @@ class Director:
         if not h["arrived"]:
             if t >= h["arrive"]:
                 h["arrived"] = True
-                h["next_talk"] = t + random.uniform(20, 40)
+                self.chatter.air_on = True
                 self.chatter.enqueue([Step("air", "initialize")], P_IMPORTANT, 12, "helicopter on station")
             return
         if h["down_at"] is not None and t >= h["down_at"]:
             self.heli = None  # gone down: its level is used up
+            self.chatter.air_on = False
             self.chatter.enqueue([Step("air", "wreck")], P_IMPORTANT, 12, "helicopter going down")
             return
         if h["collide_at"] is not None and t >= h["collide_at"]:
@@ -1602,12 +1669,9 @@ class Director:
             self.chatter.enqueue([Step("air", "lowonfuel")], P_AMBIENT, 15, "helicopter low on fuel")
         if t >= h["until"]:
             self.heli = None
+            self.chatter.air_on = False
             self.chatter.enqueue([Step("air", "disengaging")], P_AMBIENT, 15, "helicopter disengaging")
             return
-        if t >= h["next_talk"] and not self.searching and not self.chatter.queue and not self.chatter.busy:
-            h["next_talk"] = t + random.uniform(30, 60)
-            action = random.choices(["spottedenemy", "foundenemy", "identify", "badweather"], weights=[4, 2, 1, 0.5])[0]
-            self.chatter.enqueue([Step("air", action)], P_AMBIENT, 12, "helicopter talk")
 
     def on_cross_armed(self, model):
         """The game is about to put Cross in a Corvette ZR1 into the chase: that model speaks with his voice from now on."""
@@ -1727,6 +1791,12 @@ class Director:
             self.chatter.jam_open = True
             say_log("comms jammed")
             return
+        if self.heli is not None and self.heli["arrived"]:  # the helicopter talks as the units do: its lines are in the pool, with their weights
+            word = random.choices(["spottedenemy", "foundenemy", "identify", "badweather"], weights=[4, 2, 1, 0.5])[0]
+            pool += [(3, "amb_air", 25, [Step("air", word)], "helicopter talk"),
+                     (2, "amb_air_sitrep", 45, [Step("dispatch", "requestsitrep"), Step("air", "sitrep")], "air situation report")]
+            if near:
+                pool += [(2, "amb_air_aggr", 40, [Step("air", "aggressive"), Step("other", "acknowledgegeneral")], "the helicopter goes on")]
         if t - self.started_at > 60 and self.heat >= 3:
             pool += [(1, "amb_pull", 90, [Step("self", "requestdisengage"), Step(random.choice(["other", "other", "other", "cross"]), "donotdisengage")],
                       "cop asks to drop back")]  # another unit tells him not to fall back; Cross now and then

@@ -1,0 +1,18 @@
+[Scanner] alive
+Presence set to Trying To Takedown A Getaway
+[Scanner] cop start
+getawaysettings changed to Heat1
+[Scanner] car joined id=A1 model=269
+[Scanner] car joined id=A2 model=271
+[Scanner] unit model=269 kind=base
+[Scanner] state heat=1 speed=30.0 damage=0.00 chasers=2 nearest=40 heading=0.00 rb=-1 cut=0 near=A1 nearmodel=269
+#wait 20
+[Scanner] collision with=cop resp=player force=4000 model=269 dir=front id=A1
+#wait 15
+getawaysettings changed to Heat3
+[Scanner] car joined id=A3 model=280
+#wait 25
+[Scanner] cop_wrecked model=269 id=A1
+#wait 12
+[Scanner] cop end how=escaped
+#wait 20
