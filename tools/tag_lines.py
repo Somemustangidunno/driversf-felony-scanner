@@ -43,9 +43,11 @@ RULES = {
         "crash": r"crashed|\bm\.?v\.?a|\bmba|took himself out|he's done|\bdone\b",
     },
     "rammed": {
-        "side": r"\bside\b|sideswipe|swipe|t-?bone|broadside",
-        "rear": r"rear[- ]?end|from behind|\brear\b|back end",
-        "front": r"head[- ]?on|front end|\bfront\b|windshield",
+        # the transcripts are speech recognition of the recordings, so the words come out mangled ("sides wide me" is a sideswipe,
+        # "head to head" a head-on): the patterns take the ways the recogniser heard them
+        "side": r"\bside\b|sideswip|swip(e|ing)|t-?bone|broadside|\bsides\b|beside",
+        "rear": r"rear[- ]?end|from behind|\brear\b|back end|(bump|hit|hit in|into) (my|our) back\b|\bback major\b",
+        "front": r"head[- ]?on|head[- ]?to[- ]?head|head off|front end|\bfront\b|windshield|\bhit (me|us) head\b",
     },
     "roadblockhit": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
     "roadblockmissed": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},

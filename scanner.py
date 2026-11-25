@@ -26,6 +26,7 @@ import re
 import subprocess
 import sys
 import threading
+import traceback
 import time
 from pathlib import Path
 
@@ -34,7 +35,9 @@ SPEED = 1.0  # --speed: replay clock factor (dry runs)
 DRY = False
 
 # priorities: a higher one goes first and, from two above, cuts a transmission that is already playing
-P_IDLE, P_AMBIENT, P_EVENT, P_IMPORTANT, P_CRITICAL = 1, 2, 3, 4, 5
+P_IDLE, P_AMBIENT, P_EVENT, P_IMPORTANT, P_HIT, P_CRITICAL = 1, 2, 3, 4, 5, 6  # a unit hit cuts into the talk below it, a unit down (critical) into a hit
+NONCRITICAL_WAIT = 5.0  # s: a line that is not critical is not said at all when it has waited longer than this for its turn
+STALE_SEQUENCE = 12.0  # s: the rest of a sequence that is not critical is dropped when it started this long ago (the moment has passed)
 
 # Every action folder the scanner can ask for (tools/index_lines.py indexes these; tests/test_coverage.py checks each has a voice).
 ACTIONS = (
@@ -523,7 +526,12 @@ class Music:
                 self._start(self._next_state(self.state))
         elif self.state != "idle":
             if not self._switched() and not self.channels[self.chan].get_busy():
-                self.state, self.playing, self.queued = "idle", None, None  # a song that plays once is over
+                follow = self._next_state(self.state)  # the song is over and nothing was queued after it
+                if follow != "idle":
+                    say_log("music: nothing queued after", self.state, "- going on with", follow)
+                    self._start(follow)
+                else:
+                    self.state, self.playing, self.queued = "idle", None, None  # a song that plays once is over
         if not DRY:
             for i in (0, 1):  # a channel that is no longer the music's must be silent once its fade is over
                 if (i != self.chan or self.state == "idle") and self.retired[i] and now() > self.retired[i]:
@@ -704,6 +712,8 @@ class Chatter:
         for step in steps:  # the car that speaks is settled now, so every pick of its voice agrees
             if step.model:
                 step.model = self.resolve(step.model)
+        if P_EVENT <= prio < P_CRITICAL:
+            max_age = min(max_age, NONCRITICAL_WAIT)
         with self.cv:
             if prio >= P_EVENT:  # important lines clear idle and routine talk that has not started
                 self.queue = [q for q in self.queue if q["prio"] >= prio]
@@ -716,12 +726,13 @@ class Chatter:
                 {"steps": steps, "prio": prio, "born": now(), "max_age": max_age, "gen": self.generation, "label": label, "abort": False, "yield": False}
             )
             cur = self.current
-            if cur is not None and prio >= cur["prio"] + 2:  # cut a routine line short for an important one
-                cur["abort"] = True
-            elif cur is not None and prio >= P_CRITICAL and prio > cur["prio"]:  # a unit down waits for no one: the line
-                cur["yield"] = True  # that is being said ends, the rest of its sequence is dropped
-            if interrupt and cur is not None and cur["prio"] < P_IMPORTANT:  # talk without priority stops for it
-                cur["abort"] = True
+            if cur is not None:
+                if interrupt and prio > cur["prio"]:  # a hit or a unit down stops the talk of lower priority at once
+                    cur["abort"] = True
+                elif prio >= cur["prio"] + 2:  # cut a routine line short for an important one
+                    cur["abort"] = True
+                elif prio >= P_CRITICAL and prio > cur["prio"]:  # a critical line waits for no one: the line
+                    cur["yield"] = True  # that is being said ends, the rest of its sequence is dropped
             self.cv.notify()
 
     def set_hold(self, on: bool) -> None:
@@ -754,6 +765,12 @@ class Chatter:
                 self.current["abort"] = True
 
     # -- playback
+    def _wait(self, line: dict, seconds: float) -> None:
+        """A gap between two transmissions: it ends the moment the line is cut (abort / yield) or a pursuit ends."""
+        end = now() + seconds
+        while now() < end and not line["abort"] and not line["yield"] and line["gen"] == self.generation:
+            nap(0.05)
+
     def _clips(self, step: Step, used: frozenset | set = frozenset()) -> tuple[list[Path], str | None]:
         if step.action == "dispatchjammerend":
             self.jam_open = False
@@ -793,6 +810,19 @@ class Chatter:
         return clips, voice
 
     def run(self) -> None:
+        """The talk thread: whatever goes wrong with one line, the thread goes on (a dead thread is a silent radio)."""
+        while True:
+            try:
+                self._loop()
+            except Exception:  # noqa: BLE001
+                say_log("chatter: error, going on:", traceback.format_exc().strip().splitlines()[-1])
+                self.music.duck = False
+                with self.cv:
+                    self.current = None
+                self.busy = False
+                nap(0.5)
+
+    def _loop(self) -> None:
         while True:
             with self.cv:
                 while True:
@@ -811,6 +841,8 @@ class Chatter:
             for n, step in enumerate(best["steps"]):
                 if best["abort"] or best["yield"] or best["gen"] != self.generation:
                     break
+                if n and best["prio"] < P_CRITICAL and now() - best["born"] > STALE_SEQUENCE:
+                    break  # the rest of it would be said long after what it is about
                 clips, voice = self._clips(step, spoken)
                 if voice and step.voice in ("self", "other", "cross", "fed") and voice != "dispatch":
                     spoken.add(voice)
@@ -830,12 +862,12 @@ class Chatter:
                         break
                 self.music.duck = False
                 if not best["abort"] and not best["yield"]:
-                    nap(random.uniform(0.5, 1.4))
+                    self._wait(best, random.uniform(0.5, 1.4))
             self.music.duck = False
             with self.cv:
                 self.current = None
             if not best["abort"] and not best["yield"]:
-                nap(random.uniform(1.0, 2.5))
+                self._wait(best, random.uniform(1.0, 2.5))
             self.busy = False
 
 
@@ -1166,7 +1198,8 @@ class Director:
         model = car_key(model, car)
         self.touch(model)
         if self.begun:
-            self.say("damaged", 45, [Step("other", "damagedcheckin"), Step("self", "damaged", model=model)], label="damaged check-in")
+            answer = "damaged" if self.chatter.lib.has(self.chatter.unit_voice(self.chatter.resolve(model)), "damaged") else "acknowledgegeneral"  # (a "copy", "10-4")
+            self.say("damaged", 45, [Step("other", "damagedcheckin"), Step("self", answer, model=model)], label="damaged check-in")
 
     def on_cop_wrecked(self, model, car=None):
         model = car_key(model, car)
@@ -1211,12 +1244,12 @@ class Director:
                 if now() - self.hit_said.get(model, -1e9) >= self.HIT_COOLDOWN:  # a unit that was hit does not report it again for a while
                     self.hit_said[model] = now()
                     self.say("copsrammed", 6, [Step("self", "rammed", "static", model=model if model not in ("", "0") else None, tags=(where,) if where else ())],
-                             prio=P_IMPORTANT, age=4, interrupt=True, label="cop rammed by the suspect" + (f" ({where})" if where else ""))
+                             prio=P_HIT, age=3, interrupt=True, label="cop rammed by the suspect" + (f" ({where})" if where else ""))
             elif self.chatter.kinds.get(d.get("model", "")) == "rhino":
                 self.say("rhinohit", 6, [Step("rhino", "rhinohit")], prio=P_IMPORTANT, age=4, label="rhino hit the suspect")
             else:
                 cop = car_key(d["model"], d.get("id") if d.get("id") != "0" else None) if d.get("model") not in ("", "0", None) else None  # the cop who hit him is the one who says it
-                self.say("copram", 6, [Step("self", "rammedenemy", model=cop)], prio=P_IMPORTANT, age=4, label="suspect hit by a cop")
+                self.say("copram", 6, [Step("self", "rammedenemy", model=cop)], prio=P_HIT, age=3, interrupt=True, label="suspect hit by a cop")
         elif with_ == "traffic" and self.begun and resp == "player":
             self.say("hittraffic", 10, [Step("self", "hittraffic")], age=5, label="suspect hit traffic")
         elif with_ == "roadblock" and self.begun:
