@@ -1399,12 +1399,16 @@ class Director:
                     self.hit_said[model] = now()
                     self.say("copsrammed", 6, [Step("self", "rammed", "static", model=model if model not in ("", "0") else None, tags=(where,) if where else ())],
                              prio=P_HIT, age=3, interrupt=True, label="cop rammed by the suspect" + (f" ({where})" if where else ""), unit=model)
+            elif self.searching:
+                pass  # the cops have lost him: a cop that hit him, or a rhino, is not about
             elif self.chatter.kinds.get(d.get("model", "")) == "rhino":
                 self.say("rhinohit", 6, [Step("rhino", "rhinohit")], prio=P_IMPORTANT, age=4, label="rhino hit the suspect")
             else:
                 cop = car_key(d["model"], d.get("id") if d.get("id") != "0" else None) if d.get("model") not in ("", "0", None) else None  # the cop who hit him is the one who says it
                 if cop not in self.wrecked_at and self._burst_ok("hit"):
                     self.say("copram", 8, [Step("self", "rammedenemy", model=cop)], prio=P_HIT, age=3, interrupt=True, label="suspect hit by a cop", unit=cop)
+        elif self.searching:
+            pass  # the cops have lost him: nobody sees him hit traffic, a roadblock or the world
         elif with_ == "traffic" and self.begun and resp == "player":
             self.say("hittraffic", 10, [Step("self", "hittraffic")], age=5, label="suspect hit traffic")
         elif with_ == "roadblock" and self.begun:
