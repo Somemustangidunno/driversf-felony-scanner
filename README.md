@@ -55,7 +55,7 @@ Every event and every clip it plays goes to `scanner.log`.
 ## The log lines it reads
 
 From the game: `Presence set to Trying To Lose The Cops` (pursuit start), `GETAWAY CONSIDERED RESISTING ARREST` (the
-intro), `getawaysettings changed to HeatN`, `Chaser joined: model N`, `MODEL ID: N TAKING DOWN`, `... FOLLOWING AT LOW
+intro), `getawaysettings changed to HeatN`, `[Scanner] car joined id=X model=N` (each chaser has its own id and voice), `MODEL ID: N TAKING DOWN`, `... FOLLOWING AT LOW
 HP`, `FELONY ROADBLOCK SPAWNED`, `HEAT TABLE SEARCHING SET TO TRUE/FALSE`, `SHOW ESCAPED PROMPT`, `SAVE GAME called ...
 got busted / got wrecked`, `Pursuit census (over)`, `GAMESTATE>Game Started`.
 

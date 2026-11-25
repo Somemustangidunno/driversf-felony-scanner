@@ -112,8 +112,7 @@ PATTERNS = [
     (re.compile(r"\[Scanner\] alive"), "alive"),
     (re.compile(r"\[Scanner\] state rule raises"), "state_rule"),
     (re.compile(r"\[Scanner\] cross model=(\d+)"), "cross_armed"),
-    (re.compile(r"\[Scanner\] cross others=(\d+)"), "cross_others"),
-    (re.compile(r"\[Scanner\] cross here"), "cross_here"),
+    (re.compile(r"\[Scanner\] cross here(?: id=(\S+))?"), "cross_here"),
     (re.compile(r"\[Scanner\] cross gone"), "cross_gone"),
     (re.compile(r"\[Scanner\] garage in"), "garage_in"),
     (re.compile(r"\[Scanner\] garage out"), "garage_out"),
@@ -121,11 +120,11 @@ PATTERNS = [
     (re.compile(r"GETAWAY CONSIDERED RESISTING ARREST"), "resisting"),
     (re.compile(r"CHASER WARNING\s*$"), "chaser_warning"),
     (re.compile(r"getawaysettings changed to Heat(\d)"), "heat"),
-    (re.compile(r"Chaser joined: model (\d+)"), "chaser_joined"),
-    (re.compile(r"MODEL ID: (\d+) TAKING DOWN"), "takedown"),
-    (re.compile(r"MODEL ID: (\d+) DAMAGE LEVEL: ([\d.]+) FOLLOWING AT LOW HP"), "low_hp"),
-    (re.compile(r"\[Scanner\] cop_wrecked model=(\d+)"), "cop_wrecked"),
-    (re.compile(r"Cop dismissed: model (\d+)"), "dismissed"),
+    (re.compile(r"\[Scanner\] car joined id=(\S+) model=(\d+)"), "car_joined"),
+    (re.compile(r"(?:(\S+) )?MODEL ID: (\d+) TAKING DOWN"), "takedown"),
+    (re.compile(r"(?:(\S+) )?MODEL ID: (\d+) DAMAGE LEVEL: ([\d.]+) FOLLOWING AT LOW HP"), "low_hp"),
+    (re.compile(r"\[Scanner\] cop_wrecked model=(\d+)(?: id=(\S+))?"), "cop_wrecked"),
+    (re.compile(r"Cop dismissed: model (\d+)(?: id=(\S+))?"), "dismissed"),
     (re.compile(r"\[Scanner\] roadblock outlook (approved|denied)"), "roadblock_outlook"),
     (re.compile(r"TRIED TO SPAWN ROADBLOCK"), "roadblock_try"),
     (re.compile(r"TRIED SPAWNING BOTH RIGHT CARS"), "roadblock_layout"),
@@ -542,6 +541,15 @@ class Music:
 # --- the chatter -----------------------------------------------------------------------------------------------------
 
 
+def car_key(model, car=None):
+    """A chaser is told apart by its car (the id the game script gives the vehicle), not only by its model: `model@car`."""
+    return f"{model}@{car}" if car else model
+
+
+def car_model(key):
+    return key.split("@", 1)[0] if key else key
+
+
 class Step:
     """One radio transmission: who (voice), the folder (action), what plays before the line (pre: static or an emergency
     tone) and whether the unit gives its callsign first."""
@@ -574,8 +582,8 @@ class Chatter:
         self.hold_since = 0.0
         self.cv = threading.Condition()
         self.cool: dict[str, float] = {}
-        self.units: dict[str, str] = {}  # model id -> its voice profile, kept for the pursuit
-        self.active: list[str] = []  # model ids seen in the pursuit
+        self.units: dict[str, str] = {}  # car (model@id, or a model alone) -> its voice profile, kept for the pursuit
+        self.active: list[str] = []  # the cars seen in the pursuit (the recent ones)
         cops = lib.profiles("cop")
         score = {c: sum(lib.has(c, a) for a in CORE) for c in cops}
         best = max(score.values(), default=0)
@@ -587,21 +595,29 @@ class Chatter:
         self.heat = 0
         self.jam_until = 0.0  # comms are jammed: every unit plays static
         self.cross_models: set[str] = set()  # the model of Cross's car while he is in (or about to join) the chase: it speaks with his voice
-        self.cross_others = 0  # other Corvettes in the chase beside Cross (level 5 and up): the game names the model only, so a line of that model is his by the odds
+        self.cross_keys: set[str] = set()  # Cross's car, once the game has told which it is
         self.jam_open = False  # ...and stay jammed past that until dispatch's "comms back" line has played (or JAM_GRACE passes)
         self.busy = False  # a sequence is being played (or its gap is running)
         self.current: dict | None = None
         self.generation = 0  # raised when a pursuit ends: older queued lines are dropped
 
     # -- voices
+    def resolve(self, model: str | None) -> str | None:
+        """Which car speaks: a car named as such, else one of the cars of that model in the chase (any car for no one in particular)."""
+        if model is None:
+            return random.choice(self.active) if self.active else None
+        if "@" in model:
+            return model
+        same = [k for k in self.active if car_model(k) == model]
+        return random.choice(same) if same else model
+
     def unit_voice(self, model: str | None) -> str:
-        if model is None and self.active:
-            model = random.choice(self.active)
-        if model in self.cross_models and random.random() * (1 + self.cross_others) < 1:  # Cross himself, at any level (the federal voices from level 5 are not his)
+        model = self.resolve(model)
+        if model in self.cross_keys or (not self.cross_keys and car_model(model) in self.cross_models):  # Cross himself, at any level (the federal voices from level 5 are not his)
             return "cross"
         # from felony level 5 only the federal voices talk; an interceptor or SWAT truck is always federal, the Corvette and the
         # patrol cars keep the patrol voices
-        if self.feds and (self.heat >= 5 or self.kinds.get(model or "") in ("interceptor", "swat")):
+        if self.feds and (self.heat >= 5 or self.kinds.get(car_model(model) or "") in ("interceptor", "swat")):
             if model is None:
                 return random.choice(self.feds)
             if model not in self.fed_units:
@@ -685,6 +701,9 @@ class Chatter:
     def enqueue(self, steps: list[Step], prio: int = P_EVENT, max_age: float = 10.0, label: str = "", interrupt: bool = False) -> None:
         if not self.cfg.get("chatter", True):
             return
+        for step in steps:  # the car that speaks is settled now, so every pick of its voice agrees
+            if step.model:
+                step.model = self.resolve(step.model)
         with self.cv:
             if prio >= P_EVENT:  # important lines clear idle and routine talk that has not started
                 self.queue = [q for q in self.queue if q["prio"] >= prio]
@@ -953,6 +972,7 @@ class Director:
         self.chatter.units.clear()
         self.chatter.active.clear()
         self.chatter.cross_models.clear()
+        self.chatter.cross_keys.clear()
         self.music.choose_theme()
 
     def _begin(self, intro: bool = True) -> bool:
@@ -1113,7 +1133,13 @@ class Director:
         if kind in ("jump", "roll", "spin"):
             self.say("stunt" + kind, 12, [Step("self", "stunt" + kind)], prio=P_EVENT, age=9, label="suspect stunt: " + kind)
 
-    def on_chaser_joined(self, model):
+    def forget(self, key) -> None:
+        """A car that is down or dismissed does not speak any more (the voice it had is kept for the line it is saying)."""
+        if key in self.chatter.active:
+            self.chatter.active.remove(key)
+
+    def on_car_joined(self, car, model):
+        model = car_key(model, car)
         self.joins += 1
         self.touch(model)
         if not self.begun and now() - self.started_at > 25:  # the chase has gone on without a level or a "resisting" line
@@ -1129,18 +1155,21 @@ class Director:
         else:
             self.say("joined", 9, [Step("self", "onscene", model=model, callsign=True)], label="unit on scene")
 
-    def on_takedown(self, model):
+    def on_takedown(self, car, model):
         """A cop goes in to ram: what he says is what he is about to do, so it is worth saying only at once."""
+        model = car_key(model, car)
         self.touch(model)
         if self.begun and not self.searching:
             self.say("takedown", 25, [Step("self", "aggressive", model=model)], age=3, label="takedown")
 
-    def on_low_hp(self, model, damage):
+    def on_low_hp(self, car, model, damage):
+        model = car_key(model, car)
         self.touch(model)
         if self.begun:
             self.say("damaged", 45, [Step("other", "damagedcheckin"), Step("self", "damaged", model=model)], label="damaged check-in")
 
-    def on_cop_wrecked(self, model):
+    def on_cop_wrecked(self, model, car=None):
+        model = car_key(model, car)
         self.touch(model)
         t = now()
         self.wrecks.append(t)
@@ -1150,9 +1179,12 @@ class Director:
             self.say("wreck", 6, steps, prio=P_CRITICAL, age=25, label="multiple units down", interrupt=True)
         else:
             self.say("wreck", 6, [Step("self", "wreck", "static", model=model, under=True)], prio=P_CRITICAL, age=25, label="unit down", interrupt=True)
+        self.forget(model)
 
-    def on_dismissed(self, model):
+    def on_dismissed(self, model, car=None):
+        model = car_key(model, car)
         self.say("dismiss", 25, [Step("self", "requestdisengage", model=model)], label="unit dropping back")
+        self.forget(model)
 
     # -- collisions
     HIT_COOLDOWN = 20.0  # s between two hit reports of one unit
@@ -1544,19 +1576,17 @@ class Director:
     def on_cross_armed(self, model):
         """The game is about to put Cross in a Corvette ZR1 into the chase: that model speaks with his voice from now on."""
         self.chatter.cross_models.add(str(model))
-        self.chatter.units[str(model)] = "cross"
 
-    def on_cross_others(self, n):
-        self.chatter.cross_others = int(n)
-
-    def on_cross_here(self):
+    def on_cross_here(self, car=None):
         self.cross_here = True
+        if car:  # the game says which car he is: he alone has his voice
+            self.chatter.cross_keys = {car_key(m, car) for m in self.chatter.cross_models}
+            self.chatter.cross_models.clear()
 
     def on_cross_gone(self):
         self.cross_here = False
         self.chatter.cross_models.clear()
-        self.chatter.cross_others = 0
-        self.chatter.units = {m: v for m, v in self.chatter.units.items() if v != "cross"}
+        self.chatter.cross_keys.clear()
 
     def on_state_rule(self):
         """The game raised the felony level to 3 for a car that can reach 170 mph (the level change follows)."""

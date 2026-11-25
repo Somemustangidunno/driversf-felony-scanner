@@ -2,7 +2,7 @@
 Presence set to Trying To Lose The Cops
 getawaysettings changed to Heat2
 [Scanner] unit model=280 kind=base
-Chaser joined: model 280, emergency type 2
+[Scanner] car joined id=C1 model=280
 #wait 40
 [Scanner] busting started
 #wait 8

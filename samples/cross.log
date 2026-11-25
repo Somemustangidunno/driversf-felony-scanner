@@ -7,8 +7,8 @@ getawaysettings changed to Heat4
 #wait 30
 [Scanner] cross model=265
 [Scanner] unit model=265 kind=corvette
-Chaser joined: model 265
-[Scanner] cross here
+[Scanner] car joined id=C1 model=265
+[Scanner] cross here id=C1
 #wait 15
 [Scanner] roadblock outlook denied
 #wait 5

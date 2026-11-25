@@ -6,15 +6,14 @@ getawaysettings changed to Heat5
 #wait 20
 [Scanner] cross model=265
 [Scanner] unit model=265 kind=corvette
-Chaser joined: model 265
-[Scanner] cross here
+[Scanner] car joined id=C1 model=265
+[Scanner] cross here id=C1
 #wait 10
-[Scanner] cross others=1
-Chaser joined: model 265
+[Scanner] car joined id=C2 model=265
 #wait 6
-Chaser joined: model 265
+[Scanner] car joined id=C3 model=265
 #wait 6
-Chaser joined: model 265
+[Scanner] car joined id=C4 model=265
 #wait 6
-Chaser joined: model 265
+[Scanner] car joined id=C5 model=265
 #wait 20

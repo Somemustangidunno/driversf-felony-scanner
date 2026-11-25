@@ -2,7 +2,7 @@
 Presence set to Trying To Lose The Cops
 getawaysettings changed to Heat2
 [Scanner] unit model=280 kind=base
-Chaser joined: model 280, emergency type 2
+[Scanner] car joined id=C1 model=280
 [Scanner] state heat=2 speed=40.0 damage=0.00 chasers=1 nearest=60 heading=0.00 rb=-1 cut=0
 #wait 200
 [Scanner] alive

@@ -1,6 +1,6 @@
 [Lua] [Scanner] alive
 [Lua] Presence set to Trying To Lose The Cops
-[Lua] Chaser joined: model 280, emergency type 2
+[Scanner] car joined id=S280 model=280
 [Lua] getawaysettings changed to Heat0
 [Lua] filler
 [Lua] filler

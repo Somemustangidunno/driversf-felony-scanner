@@ -1,6 +1,6 @@
 [Scanner] alive
 Presence set to Trying To Lose The Cops
-Chaser joined: model 280
+[Scanner] car joined id=C1 model=280
 #wait 4
 CHASER WARNING
 #wait 4
@@ -8,7 +8,7 @@ CHASER WARNING
 #wait 4
 getawaysettings changed to Heat1
 #wait 4
-Chaser joined: model 281
+[Scanner] car joined id=C2 model=281
 #wait 4
 [Scanner] state heat=1 speed=60 damage=0.1 chasers=2 nearest=20 heading=1 rb=-1 cut=0
 #wait 4

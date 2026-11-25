@@ -1,6 +1,6 @@
 [Lua] [Scanner] alive
 [Lua] Presence set to Trying To Lose The Cops
-[Lua] Chaser joined: model 271, emergency type 2
+[Scanner] car joined id=S271 model=271
 [Lua] GETAWAY CONSIDERED RESISTING ARREST
 [Lua] getawaysettings changed to Heat1
 [Lua] [Scanner] state heat=1 speed=28.4 damage=0.00 chasers=3 nearest=15 heading=0.50
