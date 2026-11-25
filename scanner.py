@@ -111,6 +111,8 @@ def say_log(*args) -> None:
 PATTERNS = [
     (re.compile(r"GAMESTATE>Game Started"), "session_start"),
     (re.compile(r"\[Scanner\] alive"), "alive"),
+    (re.compile(r"\[Scanner\] garage in"), "garage_in"),
+    (re.compile(r"\[Scanner\] garage out"), "garage_out"),
     (re.compile(r"Presence set to Trying To Lose The Cops"), "pursuit_start"),
     (re.compile(r"GETAWAY CONSIDERED RESISTING ARREST"), "resisting"),
     (re.compile(r"CHASER WARNING\s*$"), "chaser_warning"),
@@ -815,6 +817,8 @@ class Director:
         self.quiet_until = 0.0  # no free-roam talk before this (just after a pursuit)
         self.cut_until = 0.0  # no talk during the game's cutscenes
         self.last_hit = 0.0  # when the player's car was last hit hard (a part may come off)
+        self.in_garage = False  # the player is in a garage (the game prints "garage in" and "garage out")
+        self.resume_cooldown_at = 0.0  # when the cooldown songs come back after a garage visit that did not complete the escape
         self._reset_pursuit()
 
     def _reset_pursuit(self) -> None:
@@ -872,6 +876,8 @@ class Director:
             self.chatter.enqueue(steps, prio, age, label or key, interrupt)
 
     def want_music(self, state: str) -> None:
+        if self.in_garage and state.startswith("cooldown"):  # in a garage the cooldown songs stay off (the escape is being completed)
+            return
         if self.cfg.get("music", True):
             self.music.go(state)
 
@@ -1402,6 +1408,18 @@ class Director:
                 self.want_music("cooldown_low")
             self.escaped = True
 
+    def on_garage_in(self):
+        """The player drives into a garage (the Felony Rework prints it): whatever is playing stops, and no cooldown song starts
+        while he is inside, as the visit is what completes an escape."""
+        self.in_garage = True
+        if self.music.state.startswith("cooldown"):
+            self.want_music("idle")
+
+    def on_garage_out(self):
+        """Out of the garage: if the escape is still not complete (the car was not repaired) the cooldown songs come back."""
+        self.in_garage = False
+        self.resume_cooldown_at = now() + 3.0  # a repair that completes the escape comes a moment after the exit: no song then
+
     def on_garage_enter(self):
         if self.repair_pending:  # the repair (or leaving the car) says when the escape is complete
             return
@@ -1430,6 +1448,10 @@ class Director:
                 else:
                     self.backup_coming = self.joins
                 self.say("backupreply", 10, steps, prio=P_AMBIENT, age=8, label="backup " + ("approved" if reply == "backupontheway" else "denied"))
+        if self.resume_cooldown_at and t >= self.resume_cooldown_at:
+            self.resume_cooldown_at = 0.0
+            if self.repair_pending and not self.in_pursuit and not self.in_garage:
+                self.want_music("cooldown_low")
         if self.in_pursuit and self.begun and not self.jam_end_said and t >= self.chatter.jam_until:
             self.jam_end_said = True
             self.chatter.enqueue([Step("dispatch", "dispatchjammerend")], P_IMPORTANT, 8, "comms back")
