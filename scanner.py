@@ -833,6 +833,7 @@ class Director:
             self.cut_events = False  # the game reports cutscenes as they start and end (else only the state line says): kept across pursuits
             self.in_cutscene = False
             self.spotted_until = 0.0
+        self.intro_at = 0.0  # a chase that began with a spot: when its intro is due
         self.feds_here = False  # an interceptor or a SWAT truck is in this pursuit
         self.takeover_said = False  # the federal takeover was announced in this pursuit
         self.takeover_waits = False  # the feds are in, but the suspect is being searched for: announced when he is found
@@ -931,14 +932,15 @@ class Director:
         self.chatter.active.clear()
         self.music.choose_theme()
 
-    def _begin(self) -> bool:
+    def _begin(self, intro: bool = True) -> bool:
         """The chase proper starts (the game says the suspect is resisting arrest, or the felony level reaches 1): the
         intro and the opening lines. Until then a cop only warns (a traffic stop). True when it began just now."""
         if self.begun or not self.in_pursuit:
             return False
         self.begun = True
         self.next_ambient = now() + 12
-        self.want_music("intro")
+        if intro:
+            self.want_music("intro")
         opening = "pursuitstartwanted" if self.reported_spot else random.choice(["pursuitstartwanted", "pursuitstartranaway"])
         steps = [Step("self", opening, pre="emergency")]
         tier = "pursuitstartacknowledgehigh" if self.heat >= 4 else "pursuitstartacknowledgemed" if self.heat >= 2 else "pursuitstartacknowledge"
@@ -990,6 +992,11 @@ class Director:
         old, self.heat = self.heat, n
         self.chatter.heat = n
         began = self._begin()  # (the music then is the intro)
+        if self.intro_at and not began:  # spotted: the intro was waiting for the sequence, the felony level ends the wait
+            self.intro_at = 0.0
+            if (self.music.pending or self.music.state) == "idle":
+                self.want_music("intro")
+                return
         if n == old and not began:
             return
         if n > old and n >= 2:
@@ -1301,7 +1308,9 @@ class Director:
         if not self.in_pursuit:
             self.on_pursuit_start()
         self.reported_spot = True
-        self._begin()
+        if self._begin(intro=False):
+            # the spotted sequence runs first, as in any chase: the intro comes when it is over (or at the first felony level)
+            self.intro_at = self.spotted_until
 
     def on_repair_needed(self):
         """The game says the escape was in a damaged car (it printed this just before the escape): until the car is repaired
@@ -1456,6 +1465,10 @@ class Director:
                 else:
                     self.backup_coming = self.joins
                 self.say("backupreply", 10, steps, prio=P_AMBIENT, age=8, label="backup " + ("approved" if reply == "backupontheway" else "denied"))
+        if self.intro_at and t >= self.intro_at:
+            self.intro_at = 0.0
+            if self.in_pursuit and (self.music.pending or self.music.state) == "idle":
+                self.want_music("intro")
         if self.resume_cooldown_at and t >= self.resume_cooldown_at:
             self.resume_cooldown_at = 0.0
             if self.repair_pending and not self.in_pursuit and not self.in_garage:
