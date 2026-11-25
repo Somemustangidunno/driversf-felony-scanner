@@ -23,6 +23,7 @@ import json
 import os
 import random
 import re
+import struct
 import subprocess
 import sys
 import threading
@@ -114,7 +115,8 @@ PATTERNS = [
     (re.compile(r"GAMESTATE>Game Started"), "session_start"),
     (re.compile(r"\[Scanner\] alive"), "alive"),
     (re.compile(r"\[Scanner\] state rule raises"), "state_rule"),
-    (re.compile(r"\[Scanner\] panels id=(\S+) model=(\d+) damage=([\d.]+) pv=(\S+) sv=(\S+) w=(\S+)"), "panels"),
+    (re.compile(r"\[Scanner\] panels id=(\S+) model=(\d+) (?:who=(\w) )?damage=([\d.]+) pv=(\S+) sv=(\S+) w=(\S+)"), "panels"),
+    (re.compile(r"\[Scanner\] panelrec model=(\d+) (\S+)"), "panelrec"),
     (re.compile(r"\[Scanner\] cop start"), "cop_start"),
     (re.compile(r"\[Scanner\] cop end how=(\w+)"), "cop_end"),
     (re.compile(r"\[Scanner\] cross model=(\d+)"), "cross_armed"),
@@ -930,6 +932,10 @@ class Director:
         self.intro_at = 0.0  # a chase that began with a spot: when its intro is due
         self.panel_first: dict = {}
         self.panel_last: dict = {}
+        self.panel_base: dict = {}  # car -> how many readings
+        self.panel_seen: dict = {}  # car -> (the panels already said to hang, to be gone)
+        self.panel_live_at = -1e9  # when the last panel state came
+        self.last_part_said = -1e9
         self.cop_mode = False  # the player is a cop in this pursuit (the suspect is the AI car the state lines are about)
         self.feds_here = False  # an interceptor or a SWAT truck is in this pursuit
         self.takeover_said = False  # the federal takeover was announced in this pursuit
@@ -943,6 +949,7 @@ class Director:
         self.hit_said: dict[str, float] = {}  # unit model -> when it last reported being hit
         self.wrecked_at: dict[str, float] = {}  # car -> when it was wrecked: a unit that is down says nothing about being hit
         self.last_burst: dict[str, float] = {}
+        self.panel_roles = getattr(self, "panel_roles", {})  # car model -> {panel bit: role}, kept across pursuits
         self.fine_paid = False  # the "escaped" prompt that follows is a paid fine
         self.reported_spot = False  # a patrol cop recognised a reported vehicle: he found a wanted suspect, there is no traffic stop
         self.stop_acked = False  # dispatch has acknowledged a traffic stop
@@ -1059,7 +1066,51 @@ class Director:
                 out |= {16 * c + b for b in range(16) if int(v) >> b & 1}
         return out
 
-    def on_panels(self, car, model, damage, pv, sv, w):
+    # The role of a panel (the word at +0x0A of its record, the same numbers as damage/core.py's ROLES) and the part a line can name for it.
+    PANEL_PART = {35: "bumper", 36: "bumper", 33: "fender", 34: "fender", 4: "hood", 5: "trunk", 124: "trunk",
+                  31: "door", 32: "door", 54: "door", 55: "door", 52: "door", 53: "door"}
+    PART_GAP = 5.0  # s between two lines about the parts of the suspect's car
+
+    def on_panelrec(self, model, values):
+        """One record of the panel table of a car model (the probe prints them once per model): its role and the bit of the panel's masks.
+        The 20 numbers are the record's number, the count, then 18 dwords as 32-bit floats (a whole number is a tiny float, NaN is -1)."""
+        dwords = []
+        for v in values.split(","):
+            try:
+                f = float(v)
+                dwords.append(struct.unpack("<I", struct.pack("<f", f))[0] if f == f else 0xFFFFFFFF)
+            except (ValueError, OverflowError, struct.error):
+                dwords.append(0xFFFFFFFF)
+        if len(dwords) < 14:
+            return
+        d = dwords[2:]
+        role, bit = d[2] >> 16, d[10] >> 16
+        roles = self.panel_roles.setdefault(model, {})
+        if role in self.PANEL_PART or bit not in roles:
+            roles[bit] = role
+
+    def _panel_events(self, car, model, who, present, m3):
+        """A panel of the suspect's car goes to mode 3 (it hangs) or is removed (it fell off): the unit says it, about that part."""
+        first = self.panel_first[(car, "pv")]
+        gone = first - present
+        seen = self.panel_seen.setdefault(car, (set(), set()))
+        events = [(b, "loose") for b in sorted(m3 - gone - seen[0])] + [(b, "gone") for b in sorted(gone - seen[1])]
+        for b, state in events:
+            (seen[0] if state == "loose" else seen[1]).add(b)
+        if who != "S" or not self.begun or self.searching or not self.panel_base.get(car):
+            return  # (the first reading is the baseline: a car that began damaged says nothing of the parts it already lacks)
+        for bit, state in events:
+            part = self.PANEL_PART.get(self.panel_roles.get(model, {}).get(bit, -1))
+            if part is None:
+                continue
+            if now() - self.last_part_said < self.PART_GAP:
+                continue
+            self.last_part_said = now()
+            self.say(f"part:{state}:{part}", 8, [Step("self", "enemycrashed", tags=(part, "parts", "=" + state))], prio=P_EVENT, age=6,
+                     label=f"part {state}: {part}")
+            return
+
+    def on_panels(self, car, model, who, damage, pv, sv, w):
         """The panel state of a car (the plugin dsf_panelstate, the felony rework's probe): logged when it changes, for finding out what the
         states mean (mode 2 / mode 3 / removed against the damage and what is seen in the game). Nothing says it yet."""
         for name, raw in (("pv", pv), ("sv", sv)):
@@ -1068,6 +1119,11 @@ class Director:
                 continue
             present, m2, m3 = self._bits(v[1:5]), self._bits(v[5:9]), self._bits(v[9:13])
             first = self.panel_first.setdefault((car, name), present)  # what the car had when first read
+            if name == "pv":
+                self.panel_base[car] = self.panel_base.get(car, 0) + 1  # (the first reading of a car is only the baseline)
+                self.panel_live_at = now()
+                if self.panel_base[car] > 1:
+                    self._panel_events(car, model, who, present, m3)
             state = (sorted(first - present), sorted(m2), sorted(m3))
             if self.panel_last.get((car, name)) != state:
                 self.panel_last[(car, name)] = state
@@ -1423,6 +1479,8 @@ class Director:
         crossed = [kind for step, kind in self.DAMAGE_STEPS if before < step <= after]
         if not crossed or not self.begun or self.searching:
             return
+        if t - self.last_hit < 2.5 and t - self.panel_live_at < 10:
+            return  # the panel state says which part is hanging or gone (on_panels): no guess
         if t - self.last_hit < 2.5:
             tags = random.choice(self.PART_TAGS)
             label = "part off the suspect's car"

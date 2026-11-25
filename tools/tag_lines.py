@@ -35,6 +35,9 @@ RULES = {
         "trunk": r"trunk|\btruck lid|\blid\b",
         "door": r"\bdoor",
         "parts": r"lost (the |a |his |its )?(part|head|hood|fender|bumper)|coming (loose|apart|off)|debris|hanging off|about to fall off|lost its|fly off|flip right off|come and lose",
+        # what state the part is in: still on the car but coming off (the panel is in mode 3) or off it (removed); a line that says both is neither
+        "loose": r"hang|dangl|loose|flap|swing|about to (fall|drop|come)|barely|coming (off|apart)|falling off|drop off|any moment",
+        "gone": r"fell off|fall off|just lost|lost (his|its|the|a)\b|came off|ripped|tore|knocked off|flew off|dropped (a|the)|(bumper|fender|hood|door|part).{0,30}on the road|detach|\bshed\b",
         "rail": r"\brail\b",
         "train": r"\btrain\b",
         "truck": r"\bsemi\b|\brig\b|1042 with",
