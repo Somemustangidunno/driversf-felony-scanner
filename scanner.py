@@ -114,6 +114,7 @@ PATTERNS = [
     (re.compile(r"GAMESTATE>Game Started"), "session_start"),
     (re.compile(r"\[Scanner\] alive"), "alive"),
     (re.compile(r"\[Scanner\] state rule raises"), "state_rule"),
+    (re.compile(r"\[Scanner\] panels id=(\S+) model=(\d+) damage=([\d.]+) pv=(\S+) sv=(\S+) w=(\S+)"), "panels"),
     (re.compile(r"\[Scanner\] cop start"), "cop_start"),
     (re.compile(r"\[Scanner\] cop end how=(\w+)"), "cop_end"),
     (re.compile(r"\[Scanner\] cross model=(\d+)"), "cross_armed"),
@@ -927,6 +928,8 @@ class Director:
             self.in_cutscene = False
             self.spotted_until = 0.0
         self.intro_at = 0.0  # a chase that began with a spot: when its intro is due
+        self.panel_first: dict = {}
+        self.panel_last: dict = {}
         self.cop_mode = False  # the player is a cop in this pursuit (the suspect is the AI car the state lines are about)
         self.feds_here = False  # an interceptor or a SWAT truck is in this pursuit
         self.takeover_said = False  # the federal takeover was announced in this pursuit
@@ -1046,6 +1049,29 @@ class Director:
         self.chatter.cross_models.clear()
         self.chatter.cross_keys.clear()
         self.music.choose_theme()
+
+    @staticmethod
+    def _bits(chunks: list[str]) -> set[int]:
+        """The panels (bit numbers) set in a 64-bit mask given as four 16-bit chunks, lowest first."""
+        out: set[int] = set()
+        for c, v in enumerate(chunks[:4]):
+            if v.isdigit():
+                out |= {16 * c + b for b in range(16) if int(v) >> b & 1}
+        return out
+
+    def on_panels(self, car, model, damage, pv, sv, w):
+        """The panel state of a car (the plugin dsf_panelstate, the felony rework's probe): logged when it changes, for finding out what the
+        states mean (mode 2 / mode 3 / removed against the damage and what is seen in the game). Nothing says it yet."""
+        for name, raw in (("pv", pv), ("sv", sv)):
+            v = raw.split(",")
+            if len(v) < 13 or v[0] != "1":
+                continue
+            present, m2, m3 = self._bits(v[1:5]), self._bits(v[5:9]), self._bits(v[9:13])
+            first = self.panel_first.setdefault((car, name), present)  # what the car had when first read
+            state = (sorted(first - present), sorted(m2), sorted(m3))
+            if self.panel_last.get((car, name)) != state:
+                self.panel_last[(car, name)] = state
+                say_log(f"panels {name} car {car} model {model} damage {damage}: of {len(first)} panels removed {state[0]}, mode 2 {state[1]}, mode 3 {state[2]}")
 
     def on_cop_start(self):
         """A pursuit where the player is the cop: it begins at once (no warning phase, no spotted sequence), the suspect is the AI car."""
