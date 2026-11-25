@@ -52,6 +52,15 @@ RULES = {
 }
 
 
+# (voice, action) -> {tag: regular expression on the file name}: dispatch's lines of a level change are of three kinds: units are
+# inbound (the temp_ lines), the level (copspeech.big60xx: "pursuit is now at condition five") and who commands now (big53xx: "federal
+# agents are taking control"). The takeover chatter asks for them by tag; the plain level report asks for "level".
+FILE_RULES = {
+    ("dispatch", "heat3"): {"inbound": r"^temp", "level": r"^copspeech\.big60\d\d", "control": r"^copspeech\.big53\d\d"},
+    ("dispatch", "heat5"): {"inbound": r"^temp", "level": r"^copspeech\.big60\d\d", "control": r"^copspeech\.big53\d\d"},
+}
+
+
 # Lines that talk about more than one suspect or vehicle ("multiple parties", "suspects", "vehicles in view") in the actions where a
 # unit speaks about THE suspect. Tagged "multi": the game has one suspect, so they are never asked for.
 MULTI = r"\bmultiple\b|\bseveral\b|\bparties\b|\bsuspects\b|\bvehicles\b|\bcars\b|\bbunch of\b|\btwo (?:cars|vehicles|suspects|parties)\b"
@@ -71,8 +80,9 @@ def main() -> None:
             row = json.loads(line)
         except ValueError:
             continue
-        action = row["f"].split("/")[1]
+        voice, action, name = (row["f"].split("/") + ["", "", ""])[:3]
         found = [t for t, rx in RULES.get(action, {}).items() if re.search(rx, row.get("t", ""), re.I)]
+        found += [t for t, rx in FILE_RULES.get((voice, action), {}).items() if re.search(rx, name)]
         if action in MULTI_ACTIONS and re.search(MULTI, row.get("t", ""), re.I):
             found.append("multi")
         if found:

@@ -111,6 +111,7 @@ def say_log(*args) -> None:
 PATTERNS = [
     (re.compile(r"GAMESTATE>Game Started"), "session_start"),
     (re.compile(r"\[Scanner\] alive"), "alive"),
+    (re.compile(r"\[Scanner\] state rule raises"), "state_rule"),
     (re.compile(r"\[Scanner\] garage in"), "garage_in"),
     (re.compile(r"\[Scanner\] garage out"), "garage_out"),
     (re.compile(r"Presence set to Trying To Lose The Cops"), "pursuit_start"),
@@ -836,6 +837,7 @@ class Director:
         self.intro_at = 0.0  # a chase that began with a spot: when its intro is due
         self.feds_here = False  # an interceptor or a SWAT truck is in this pursuit
         self.takeover_said = False  # the federal takeover was announced in this pursuit
+        self.state_rule = False  # the game raised the felony level to 3 for a fast car: the state units' announcement is due
         self.takeover_waits = False  # the feds are in, but the suspect is being searched for: announced when he is found
         self.hit_said: dict[str, float] = {}  # unit model -> when it last reported being hit
         self.fine_paid = False  # the "escaped" prompt that follows is a paid fine
@@ -1012,19 +1014,42 @@ class Director:
             self.want_music("heat")
 
     def _heat_chain(self, n: int) -> None:
-        """A level change: the commander's or dispatch's report (dispatch brings the state units in at 2 to 4); at 5 the
-        federal takeover: the federal report, the patrol units comply, or argue, are reassured and then comply."""
-        if n == 5:
+        """A level change: the commander's or dispatch's report (dispatch brings the state units in at 2 to 4). Level 5 is the
+        federal takeover (if it has not been announced yet), level 3 after a fast car's rule the state units' arrival."""
+        if n == 5 and not self.takeover_said:
             self._takeover()
             return
-        else:
-            who = random.choices([Step("dispatch", f"heat{n}"), Step("cross", f"heat{n}", "emergency"), Step("self", f"heat{n}", "emergency")], weights=[5, 3, 1])[0]
-            steps = [who]
-            if random.random() < 0.4:
-                steps.append(Step("other", f"heat{n}acknowledge" if n == 5 else "acknowledgegeneral"))
-            label = f"heat {n}"
+        if n == 3 and self.state_rule:
+            self.state_rule = False
+            self._state_takeover()
+            return
+        self._level_report(n)
+
+    def _level_report(self, n: int) -> None:
+        """The report of a new level: dispatch (its "level" lines at 3 and 5, as the others tell of units arriving or of who
+        commands), the commander, or the pursuit's own unit; sometimes another unit acknowledges."""
+        tags = ("level",) if n in (3, 5) else ()
+        who = random.choices([Step("dispatch", f"heat{n}", tags=tags), Step("cross", f"heat{n}", "emergency"), Step("self", f"heat{n}", "emergency")], weights=[5, 3, 1])[0]
+        steps = [who]
+        if random.random() < 0.4:
+            steps.append(Step("other", f"heat{n}acknowledge" if n == 5 else "acknowledgegeneral"))
         self.chatter.cool.pop(f"heat{n}", None)
-        self.say(f"heat{n}", 3, steps, prio=P_CRITICAL if n == 5 else P_IMPORTANT, age=15, label=label)
+        self.say(f"heat{n}", 3, steps, prio=P_CRITICAL if n == 5 else P_IMPORTANT, age=15, label=f"heat {n}")
+
+    def _closing(self, n: int, level_said: bool) -> Step:
+        """The line that closes a takeover: dispatch (or a unit) announces the new level, or who commands now. `level_said`: the level
+        really is n (the feds' level 5), so a level line fits; else only who commands."""
+        control = Step("dispatch", f"heat{n}", tags=("control",))
+        if not level_said:
+            return control
+        return random.choices([Step("dispatch", f"heat{n}", tags=("level",)), control, Step(random.choice(["cross", "self"]), f"heat{n}", "emergency")], weights=[4, 3, 2])[0]
+
+    def _state_takeover(self) -> None:
+        """A fast car's rule raised the level to 3 (no spawn change): dispatch says state units are inbound, then the level change or
+        who commands."""
+        steps = [Step("dispatch", "heat3", tags=("inbound",)), self._closing(3, True)]
+        self.chatter.cool.pop("heat3", None)
+        self.say("heat3", 3, steps, prio=P_IMPORTANT, age=15, label="state units")
 
     def _takeover(self) -> None:
         """The federal takeover: the federal report, the patrol units comply, or argue, are reassured and then comply. Once per
@@ -1037,11 +1062,14 @@ class Director:
             return
         self.takeover_waits = False
         self.takeover_said = True
-        steps = [Step("fed", "heat5", "emergency")]
+        # dispatch says the feds are inbound; only then the federal officer speaks, and the patrol units answer him (no unit argues or
+        # confirms before he has spoken); dispatch or a unit then closes with the level or who commands
+        steps = [Step("dispatch", "heat5", tags=("inbound",)), Step("fed", "heat5", "emergency")]
         if random.random() < 0.5:
             steps.append(Step("other", "heat5acknowledge"))
         else:
             steps += [Step("other", "heat5argue"), Step("dispatch", "heat5reassure"), Step("other", "heat5acknowledge")]
+        steps.append(self._closing(5, self.heat >= 5))
         self.chatter.cool.pop("heat5", None)
         self.say("heat5", 3, steps, prio=P_CRITICAL, age=15, label="federal takeover")
 
@@ -1416,6 +1444,10 @@ class Director:
             if self.music.state in ("intro", "heat", "transition", "cooldown_high"):
                 self.want_music("cooldown_low")
             self.escaped = True
+
+    def on_state_rule(self):
+        """The game raised the felony level to 3 for a car that can reach 170 mph (the level change follows)."""
+        self.state_rule = True
 
     def on_garage_in(self):
         """The player drives into a garage (the Felony Rework prints it): it counts as an escape. A pending repair is completed by
