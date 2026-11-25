@@ -546,6 +546,9 @@ CORE = (
 ).split()
 
 
+JAM_GRACE = 14.0  # how long after a jam the units stay on static when dispatch's "comms back" line has not played
+
+
 class Chatter:
     """Queue of sequences of transmissions. A sequence plays whole, one transmission at a time, in the order given."""
 
@@ -568,6 +571,7 @@ class Chatter:
         self.fed_units: dict[str, str] = {}
         self.heat = 0
         self.jam_until = 0.0  # comms are jammed: every unit plays static
+        self.jam_open = False  # ...and stay jammed past that until dispatch's "comms back" line has played (or JAM_GRACE passes)
         self.busy = False  # a sequence is being played (or its gap is running)
         self.current: dict | None = None
         self.generation = 0  # raised when a pursuit ends: older queued lines are dropped
@@ -713,7 +717,10 @@ class Chatter:
 
     # -- playback
     def _clips(self, step: Step, used: frozenset | set = frozenset()) -> tuple[list[Path], str | None]:
-        if now() < self.jam_until and step.voice != "dispatch":  # comms down: only static
+        if step.action == "dispatchjammerend":
+            self.jam_open = False
+        elif step.voice != "dispatch" and (now() < self.jam_until or (self.jam_open and now() < self.jam_until + JAM_GRACE)):
+            # comms down: only static; the units stay on it until dispatch has said they are back
             return [c for c in (self.lib.pick("misc", "chirpgeneric"), self.lib.pick("misc", "static"), self.lib.pick("misc", "radiooff")) if c], None
         line = voice = None
         for voice in self.candidates(step, used):
@@ -855,6 +862,7 @@ class Director:
         self.chatter.kinds.clear()
         self.chatter.fed_units.clear()
         self.chatter.jam_until = 0.0
+        self.chatter.jam_open = False
 
     # -- helpers
     def say(self, key, cool, steps, prio=P_EVENT, age=10.0, label="", interrupt=False):
@@ -1460,6 +1468,7 @@ class Director:
         if self.heat >= 3 and t - self.started_at > 45 and self.jam_end_said and random.random() < 0.12 and self.chatter.cool.get("jam", 0) <= t:
             self.chatter.cool["jam"] = t + 150  # a few seconds of jammed comms: every unit plays static
             self.chatter.jam_until, self.jam_end_said = t + random.uniform(4, 8), False
+            self.chatter.jam_open = True
             say_log("comms jammed")
             return
         if t - self.started_at > 60 and self.heat >= 3:
