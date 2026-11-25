@@ -1,0 +1,17 @@
+[Scanner] alive
+Presence set to Trying To Lose The Cops
+GETAWAY CONSIDERED RESISTING ARREST
+getawaysettings changed to Heat3
+[Scanner] unit model=280 kind=base
+[Scanner] state heat=3 speed=40.0 damage=0.10 chasers=4 nearest=60 heading=0.00 rb=-1 cut=0
+#wait 12
+[Scanner] roadblock outlook approved
+#wait 9
+NO ROADBLOCK
+TRIED SPAWNING BOTH RIGHT CARS
+FELONY ROADBLOCK SPAWNED
+TRIED TO SPAWN ROADBLOCK
+#wait 60
+[Scanner] roadblock outlook denied
+[Scanner] state heat=3 speed=40.0 damage=0.10 chasers=10 nearest=60 heading=0.00 rb=-1 cut=0
+#wait 20

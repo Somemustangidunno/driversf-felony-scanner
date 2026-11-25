@@ -123,6 +123,7 @@ PATTERNS = [
     (re.compile(r"MODEL ID: (\d+) DAMAGE LEVEL: ([\d.]+) FOLLOWING AT LOW HP"), "low_hp"),
     (re.compile(r"\[Scanner\] cop_wrecked model=(\d+)"), "cop_wrecked"),
     (re.compile(r"Cop dismissed: model (\d+)"), "dismissed"),
+    (re.compile(r"\[Scanner\] roadblock outlook (approved|denied)"), "roadblock_outlook"),
     (re.compile(r"TRIED TO SPAWN ROADBLOCK"), "roadblock_try"),
     (re.compile(r"TRIED SPAWNING BOTH RIGHT CARS"), "roadblock_layout"),
     (re.compile(r"TRIED SPAWNING ALL CARS"), "roadblock_layout_all"),
@@ -549,6 +550,7 @@ CORE = (
 ).split()
 
 
+BACKUP_MAX_CHASERS = 10  # the most cars the game puts in a chase (felonygetawaydata: maximumNumberOfChasers)
 JAM_GRACE = 14.0  # how long after a jam the units stay on static when dispatch's "comms back" line has not played
 
 
@@ -1176,7 +1178,16 @@ class Director:
         """The game has tried to build a roadblock (the line comes after the result: the cars or "no roadblock"): a unit asks
         for one and dispatch approves or denies it by what the game did."""
         outcome, self.rb_outcome = self.rb_outcome, None
-        if outcome is None or not (self.in_pursuit and self.begun) or self.searching or self.heat < 3:
+        if outcome is not None:
+            self._roadblock_exchange(outcome)  # (the game has said so before, with "roadblock outlook": then this is a repeat, held off)
+
+    def on_roadblock_outlook(self, word):
+        """The game has rolled for the next roadblock and will build it in a few seconds (or not): the unit asks for one now, and
+        dispatch approves or denies it by what the game is about to do."""
+        self._roadblock_exchange(word == "approved")
+
+    def _roadblock_exchange(self, outcome: bool) -> None:
+        if not (self.in_pursuit and self.begun) or self.searching or self.heat < 3:
             return
         if not self.chatter.ready("rbrequest", 40):
             return
@@ -1554,7 +1565,15 @@ class Director:
             return
         w, key, cool, steps, label = random.choices(ready, weights=[p[0] for p in ready])[0]
         if key == "amb_backup":
-            self.backup_asked = (t, self.joins)
+            # dispatch answers at once by what the game is about to do: it fills the chase up to its maximum of ten cars, so there is
+            # room (the backup comes) unless the chase is full
+            room = st["chasers"] < BACKUP_MAX_CHASERS
+            steps = [Step("self", "requestbackup"), Step("dispatch", "backupontheway" if room else "denybackup")]
+            if room:
+                self.backup_coming = self.joins
+            else:
+                steps.append(Step("self", "denybackupacknowledge"))
+            label = "backup requested, " + ("approved" if room else "denied")
         self.say(key, cool * self.cfg["ambient_cooldown_scale"], steps, prio=P_AMBIENT, label=label)
 
     def _idle(self) -> None:
