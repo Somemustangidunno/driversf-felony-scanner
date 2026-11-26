@@ -37,9 +37,11 @@ DRY = False
 
 # priorities: a higher one goes first and, from two above, cuts a transmission that is already playing
 P_IDLE, P_AMBIENT, P_EVENT, P_IMPORTANT, P_HIT, P_BULLHORN, P_CRITICAL = 1, 2, 3, 4, 5, 5.5, 6  # a unit hit cuts into the talk below it, a bullhorn warning goes before a hit, a unit down (critical) into a hit
-DROPPED_WHEN_LATE = (P_EVENT, P_HIT, P_BULLHORN)  # the priorities whose lines are not said any more when they waited too long (level reports, takeovers and the like are always said)
-NONCRITICAL_WAIT = 5.0  # s: a line that is not critical is not said at all when it has waited longer than this for its turn
-STALE_SEQUENCE = 12.0  # s: the rest of a sequence that is not critical is dropped when it started this long ago (the moment has passed)
+# How long a line stays worth saying (s): a line that has waited longer for its turn is dropped, because what it is about has passed
+# (a hit is old news in 3 s, a unit down or a level change is not). Each say() names its own; these are the ones it does not.
+LINE_AGE = {"joined": 12, "damaged": 10, "dismiss": 15, "stopped": 10, "regained": 20, "losing": 20, "losingupdate": 15}
+DEFAULT_AGE = 10.0
+STALE_EXTRA = 8.0  # s: the later steps of a sequence are dropped when it began longer ago than its age plus this (the moment has passed)
 
 # Every action folder the scanner can ask for (tools/index_lines.py indexes these; tests/test_coverage.py checks each has a voice).
 ACTIONS = (
@@ -740,8 +742,6 @@ class Chatter:
             elif step.voice == "self" and self.air_on and step.action in AIR_SELF_ACTIONS and self.lib.has("air", step.action) \
                     and random.random() < self.air_share:
                 step.model = AIR_KEY  # the helicopter says it, like any unit would
-        if prio in DROPPED_WHEN_LATE:
-            max_age = min(max_age, NONCRITICAL_WAIT)
         with self.cv:
             if prio >= P_EVENT:  # important lines clear idle and routine talk that has not started
                 self.queue = [q for q in self.queue if q["prio"] >= prio]
@@ -870,7 +870,7 @@ class Chatter:
             for n, step in enumerate(best["steps"]):
                 if best["abort"] or best["yield"] or best["gen"] != self.generation:
                     break
-                if n and best["prio"] in DROPPED_WHEN_LATE and now() - best["born"] > STALE_SEQUENCE:
+                if n and best["prio"] < P_CRITICAL and now() - best["born"] > best["max_age"] + STALE_EXTRA:
                     break  # the rest of it would be said long after what it is about
                 clips, voice = self._clips(step, spoken)
                 if voice and step.voice in ("self", "other", "cross", "fed") and voice != "dispatch":
@@ -984,12 +984,12 @@ class Director:
         self.chatter.jam_open = False
 
     # -- helpers
-    def say(self, key, cool, steps, prio=P_EVENT, age=10.0, label="", interrupt=False, unit=None):
+    def say(self, key, cool, steps, prio=P_EVENT, age=None, label="", interrupt=False, unit=None):
         """unit: the car the line is about (a hit, a unit down): its cooldown is its own, so another unit's line is not held back by it."""
         if now() < self.cut_until and not self.cut_events:
             return  # a cutscene is running (known only from the state line: the talk is dropped)
         if self.chatter.ready(f"{key}:{unit}" if unit else key, cool):
-            self.chatter.enqueue(steps, prio, age, label or key, interrupt, unit)
+            self.chatter.enqueue(steps, prio, LINE_AGE.get(key, DEFAULT_AGE) if age is None else age, label or key, interrupt, unit)
 
     BURST_GAP = 1.2  # s between two unit-down lines, however many units are down
     HIT_GAP = 10.0  # s after a unit has called out a hit before another unit calls one out
@@ -1307,7 +1307,7 @@ class Director:
             return
         kind = d.get("kind")
         if kind in ("jump", "roll", "spin"):
-            self.say("stunt" + kind, 12, [Step("self", "stunt" + kind)], prio=P_EVENT, age=9, label="suspect stunt: " + kind)
+            self.say("stunt" + kind, 12, [Step("self", "stunt" + kind)], prio=P_EVENT, age=6, label="suspect stunt: " + kind)
 
     def forget(self, key) -> None:
         """A car that is down or dismissed does not speak any more (the voice it had is kept for the line it is saying)."""
@@ -1537,7 +1537,7 @@ class Director:
                 self.say("stopped", 15, [Step("self", action)], prio=P_EVENT, label="suspect stopped")
         elif speed >= 6:
             if self.stop_said and self.begun and not self.searching:  # got away from the cops closing in
-                self.say("bustevaded", 20, [Step("self", "bustevaded")], prio=P_EVENT, age=8, label="suspect evaded the bust")
+                self.say("bustevaded", 20, [Step("self", "bustevaded")], prio=P_EVENT, age=6, label="suspect evaded the bust")
             self.stopped_since, self.stop_said = None, False
         if self.begun and not self.searching:
             if 0 <= nearest < 25:
