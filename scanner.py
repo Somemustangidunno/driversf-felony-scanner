@@ -934,6 +934,7 @@ class Director:
         self.panel_first: dict = {}
         self.panel_last: dict = {}
         self.panel_base: dict = {}  # car -> how many readings
+        self.part_waits: dict = {}  # (car, panel bit) -> (earliest, latest, part): a part that hangs, not said yet
         self.panel_seen: dict = {}  # car -> (the panels already said to hang, to be gone)
         self.panel_live_at = -1e9  # when the last panel state came
         self.last_part_said = -1e9
@@ -1073,6 +1074,7 @@ class Director:
     PANEL_PART = {35: "bumper", 36: "bumper", 33: "fender", 34: "fender", 4: "hood", 5: "trunk", 124: "trunk",
                   31: "door", 32: "door", 54: "door", 55: "door", 52: "door", 53: "door"}
     PART_GAP = 5.0  # s between two lines about the parts of the suspect's car
+    PART_WAIT = (20.0, 60.0)  # s after a part starts to hang until a unit says so (the earliest, the latest)
 
     def on_panelrec(self, model, values):
         """One record of the panel table of a car model (the probe prints them once per model): its role and the bit of the panel's masks.
@@ -1104,14 +1106,34 @@ class Director:
             return  # (the first reading is the baseline: a car that began damaged says nothing of the parts it already lacks)
         for bit, state in events:
             part = self.PANEL_PART.get(self.panel_roles.get(model, {}).get(bit, -1))
+            if state == "gone":
+                self.part_waits.pop((car, bit), None)  # (it fell off: what was to be said of it hanging is out of date)
             if part is None:
                 continue
-            if now() - self.last_part_said < self.PART_GAP:
-                continue
-            self.last_part_said = now()
-            self.say(f"part:{state}:{part}", 8, [Step("self", "enemycrashed", tags=(part, "parts", "=" + state))], prio=P_IMPORTANT, age=8,
-                     label=f"part {state}: {part}")
+            if state == "loose":  # a part that starts to hang is not called out at once: some time later, in a quiet moment (_part_tick)
+                t = now()
+                self.part_waits[(car, bit)] = (t + random.uniform(*self.PART_WAIT), t + self.PART_WAIT[1], part)
+            elif now() - self.last_part_said >= self.PART_GAP:  # a part that falls off is said at once
+                self.last_part_said = now()
+                self.say(f"part:gone:{part}", 8, [Step("self", "enemycrashed", tags=(part, "parts", "=gone"))], prio=P_IMPORTANT, age=8,
+                         label=f"part gone: {part}")
+
+    def _part_tick(self, t: float) -> None:
+        """A part that hangs and has not fallen off yet: after its wait, a unit says it when nobody is talking (or when the longest wait is
+        over, a free moment or not); a part that fell off or a chase that is lost drops it."""
+        if not self.part_waits:
             return
+        if not (self.in_pursuit and self.begun) or self.searching:
+            self.part_waits.clear()
+            return
+        quiet = not self.chatter.queue and not self.chatter.busy
+        for key, (earliest, latest, part) in sorted(self.part_waits.items(), key=lambda kv: kv[1][0]):
+            if t >= earliest and (quiet or t >= latest) and t - self.last_part_said >= self.PART_GAP:
+                del self.part_waits[key]
+                self.last_part_said = t
+                self.say(f"part:loose:{part}", 8, [Step("self", "enemycrashed", tags=(part, "parts", "=loose"))], prio=P_AMBIENT, age=10,
+                         label=f"part loose: {part}")
+                return
 
     def on_panels(self, car, model, who, damage, pv, sv, w):
         """The panel state of a car (the plugin dsf_panelstate, the felony rework's probe): logged when it changes, for finding out what the
@@ -1842,6 +1864,7 @@ class Director:
                 self.want_music("intro")
         if self.in_pursuit and self.begun:
             self._heli_tick(t)
+        self._part_tick(t)
         if self.resume_cooldown_at and t >= self.resume_cooldown_at:
             self.resume_cooldown_at = 0.0
             if self.repair_pending and not self.in_pursuit and not self.in_garage:
