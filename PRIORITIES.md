@@ -43,7 +43,7 @@ Urgent talk is old news in seconds; what is not urgent can wait.
 | 6-8 s | roadblock ahead, roadblock hit / missed (8), suspect hit traffic (6), suspect evaded the bust |
 | 10-12 s | suspect stunt (10), part gone (12), suspect stopped, crashed |
 | 15-20 s | level reports, takeovers, arrests, lost, wrecks (25), pursuit start, comms back, damaged check-in (20), backup reply (20), found again / losing (20), suspect's damage reported (15) |
-| 25-30 s | unit responding / on scene (25), unit dropping back (30), losing update (30), follow-ups (30), part loose (30), the random pursuit talk (30) |
+| 25-30 s | unit responding / on scene (25), unit dropping back (30), losing update (30), follow-ups (30), part loose (120, dropped when the part falls off), the random pursuit talk (30) |
 
 ## Cooldowns that matter
 
@@ -55,7 +55,7 @@ Urgent talk is old news in seconds; what is not urgent can wait.
 | damaged check-in | 180 s |
 | Cross takes over | once per pursuit |
 | suspect stunt | 12 s |
-| part gone / part loose | 5 s between two part lines; hanging parts wait 20-60 s |
+| part gone / part loose | 5 s between two part lines; a hanging part is queued at once like other talk |
 | suspect on the brakes | 45 s (slowing >= 3.5 m/s per s for 2.5 s, from 11 m/s up) |
 | roadblock requested | 40 s |
 | bullhorn "close" | 25 s |
