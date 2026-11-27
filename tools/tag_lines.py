@@ -23,7 +23,7 @@ RIGHT = r"(?<!all )(?<!that's )(?<!you're )\bright\b(?! now| through| to| at| he
 RULES = {
     "roadblockdeployed": {
         "spikes": r"spike|1067|\bstrip",
-        "request": r"request|\b10-?73\b|\bget a (block|roadblock)\b|\bneed a (block|roadblock)\b|set (one )?up|\bsend (a )?(block|roadblock)\b",
+        "request": (r"request|\b(get|got|start|started|going|put|set|need|send|call|run|let's get)\b.{0,25}(\b10-?73\b|\b1073\b|road ?block|\bblock\b)|\b(1073|10-?73)\b.{0,15}(started|going|please|asap)|set (one )?up", r"ready|any second|on top of|standing by|in place|deployed|we got (your|you)|\bclosing\b"),  # (the words of a request, the words of a report that one is up: not a request)
         "left": r"\bleft\b",
         "right": r"\bright\b",
         "middle": r"\bmiddle\b|\bcenter\b|\bcentre\b|\bcenter\b|\bgap\b",
@@ -58,6 +58,11 @@ RULES = {
         "roadblock": r"\bblock\b|\broad ?block|\brule block|\b10-?73\b|\b1073\b",
         "spikes": r"spike|1067|\bspac\b|strap|strip",
         "status": r"\bstatus\b|\bupdate\b|what'?s (the|a) hold ?up|\bwhere'?s my\b|\bsit-?rap\b|\bc-?rep\b|what'?s the (lay|word|story)|\bhow long\b|\bany word\b|check out on",
+    },
+    # a unit that insists after a refusal: it wants units ("cover", "backup") or the roadblock (Cross's files are told apart by name below)
+    "denybackupacknowledge": {
+        "roadblock": r"\bblock\b|road ?block|low block|1073",
+        "backup": (r"cover|units?|backup|reinforce", r"block|1073"),
     },
     "roadblockhit": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
     "roadblockmissed": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
@@ -99,6 +104,13 @@ AIR = (r"\bair (support|unit|one|two|cover|five|three)\b|\bfast air\b|\b(chopper
        r"|\boverwatch\b|\baerial\b|\beye in the sky\b")
 
 
+def matches(rx, text: str) -> bool:
+    """A rule is a regular expression, or (the words that make the tag, the words that rule it out)."""
+    if isinstance(rx, tuple):
+        return bool(re.search(rx[0], text, re.I)) and not re.search(rx[1], text, re.I)
+    return bool(re.search(rx, text, re.I))
+
+
 def main() -> None:
     index = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "lines_index.jsonl"
     out = HERE / "lines_tags.json"
@@ -110,12 +122,16 @@ def main() -> None:
         except ValueError:
             continue
         voice, action, name = (row["f"].split("/") + ["", "", ""])[:3]
-        found = [t for t, rx in RULES.get(action, {}).items() if re.search(rx, row.get("t", ""), re.I)]
+        rules = {} if (voice, action) in FILE_RULES else RULES.get(action, {})  # (a voice whose files are told apart by name is not read twice)
+        found = [t for t, rx in rules.items() if matches(rx, row.get("t", ""))]
         found += [t for t, rx in FILE_RULES.get((voice, action), {}).items() if re.search(rx, name)]
         if voice != "air" and re.search(AIR, row.get("t", ""), re.I):
             found.append("air")
         if action in MULTI_ACTIONS and re.search(MULTI, row.get("t", ""), re.I):
             found.append("multi")
+        if "status" in found:  # a chase-up of an earlier request: of a roadblock, of the helicopter, of units
+            kind = "roadblock" if "roadblock" in found else "air" if "air" in found else "units"
+            found = [t for t in found if t not in ("status", "roadblock", "air")] + ["status_" + kind]
         if found:
             tags[row["f"]] = found
             for t in found:

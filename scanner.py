@@ -986,6 +986,7 @@ class Director:
         self.rb_gap = ""  # where the roadblock has its opening: left | middle ("" when not known)
         self.rb_outcome: bool | None = None  # what the game did when it last tried to build a roadblock (True: built)
         self.joins = 0  # units that joined the pursuit
+        self.followup: tuple | None = None  # (what was asked for, when a unit asks after it, the joins then): units or a roadblock that was approved
         self.backup_coming: int | None = None  # the joins when backup was approved: the next unit to join is that backup
         self.backup_asked: tuple[float, int] | None = None  # (when a unit asked for backup, the joins then)
         self.jam_end_said = True
@@ -1128,6 +1129,26 @@ class Director:
                 self.last_part_said = now()
                 self.say(f"part:gone:{part}", 8, [Step("self", "enemycrashed", tags=(part, "parts", "=gone"))], prio=P_IMPORTANT, age=8,
                          label=f"part gone: {part}")
+
+    FOLLOWUP_WAIT = (30.0, 55.0)  # s after an approved request until a unit asks where it is (unless it has come)
+
+    def _expect(self, kind: str) -> None:
+        self.followup = (kind, now() + random.uniform(*self.FOLLOWUP_WAIT), self.joins)
+
+    def _followup_tick(self, t: float) -> None:
+        """A request that dispatch approved and that has not shown: a unit asks for its status, dispatch answers."""
+        if self.followup is None:
+            return
+        kind, due, joins = self.followup
+        if not (self.in_pursuit and self.begun) or self.searching or (kind == "units" and self.joins > joins):
+            self.followup = None  # (the chase is over or lost, or the units have come)
+            return
+        if t < due or self.chatter.queue or self.chatter.busy:
+            return
+        self.followup = None
+        answer = Step("dispatch", "backupontheway") if kind == "units" else Step("dispatch", "dispatchacknowledgerequest")
+        self.say("followup", 40, [Step("self", "requestbackup", tags=(f"=status_{kind}",)), answer], prio=P_AMBIENT, age=15,
+                 label=f"follow-up on the {kind} request")
 
     def _part_tick(self, t: float) -> None:
         """A part that hangs and has not fallen off yet: after its wait, a unit says it when nobody is talking (or when the longest wait is
@@ -1469,11 +1490,13 @@ class Director:
             return
         answer = "dispatchacknowledgerequest" if outcome else "dispatchdenyrequest"
         # the request is a roadblock line of a unit, or a request for one from the unit's help-request lines
-        asking = Step("self", "requestbackup", tags=("=roadblock",)) if random.random() < 0.4 else Step("self", "roadblockdeployed", tags=("request",))
+        asking = Step("self", "requestbackup", tags=("=roadblock",)) if random.random() < 0.4 else Step("self", "roadblockdeployed", tags=("=request",))
         steps = [asking, Step("dispatch", answer)]
         if not outcome:  # Cross, when he is in the chase, answers the refusal himself
-            steps.append(Step("cross", "denybackupacknowledge", tags=("roadblock",)) if self.cross_here else Step("self", "denyrequest"))
+            steps.append(Step("cross" if self.cross_here else "self", "denybackupacknowledge", tags=("=roadblock",)))  # (not "denyrequest": that is a unit refusing something, a second no)
         self.chatter.enqueue(steps, P_IMPORTANT, 10, "roadblock requested, " + ("approved" if outcome else "denied"))
+        if outcome:
+            self._expect("roadblock")
 
     def on_roadblock_layout(self):
         self.rb_gap = "left"  # both right cars: the opening is on the left
@@ -1488,6 +1511,8 @@ class Director:
         if not self.in_pursuit:
             return
         self.rb_outcome = True
+        if self.followup and self.followup[0] == "roadblock":
+            self.followup = None  # it is built: nobody asks where it is
         self.rb_waiting, self.rb_announced, self.rb_resolved, self.rb_min = True, False, False, 1e9
         if not (self.st and self.st.get("rb", -1) >= 0):  # no distance in the log: said at once
             self._announce_roadblock()
@@ -1872,9 +1897,10 @@ class Director:
                 reply = "backupontheway" if self.joins > joins else "denybackup"
                 steps = [Step("dispatch", reply)]
                 if reply == "denybackup":
-                    steps.append(Step("self", "denybackupacknowledge"))
+                    steps.append(Step("cross" if self.cross_here else "self", "denybackupacknowledge", tags=("=backup",)))
                 else:
                     self.backup_coming = self.joins
+                    self._expect("units")
                 self.say("backupreply", 10, steps, prio=P_AMBIENT, age=8, label="backup " + ("approved" if reply == "backupontheway" else "denied"))
         if self.intro_at and t >= self.intro_at:
             self.intro_at = 0.0
@@ -1883,6 +1909,7 @@ class Director:
         if self.in_pursuit and self.begun:
             self._heli_tick(t)
         self._part_tick(t)
+        self._followup_tick(t)
         if self.resume_cooldown_at and t >= self.resume_cooldown_at:
             self.resume_cooldown_at = 0.0
             if self.repair_pending and not self.in_pursuit and not self.in_garage:
@@ -1948,8 +1975,9 @@ class Director:
             steps = [Step("self", "requestbackup"), Step("dispatch", "backupontheway" if room else "denybackup")]
             if room:
                 self.backup_coming = self.joins
+                self._expect("units")
             else:
-                steps.append(Step("cross", "denybackupacknowledge", tags=("backup",)) if self.cross_here else Step("self", "denybackupacknowledge"))
+                steps.append(Step("cross" if self.cross_here else "self", "denybackupacknowledge", tags=("=backup",)))
             label = "backup requested, " + ("approved" if room else "denied")
         self.say(key, cool * self.cfg["ambient_cooldown_scale"], steps, prio=P_AMBIENT, label=label)
 
