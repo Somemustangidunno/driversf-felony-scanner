@@ -9,10 +9,10 @@ for its turn before it is dropped ("not worth saying any more").
 | Level | Name | Lines |
 | --- | --- | --- |
 | 7 | `P_CROSS` | Cross takes over |
-| 6.5 | `P_BULLHORN` | a cop's bullhorn: "close to the suspect" (bullhorn variant), "suspect stopped" (bullhorn variant), "busted in a few seconds" (bullhorn variant) |
+| 6.5 | `P_BULLHORN` | a cop's bullhorn ("close to the suspect", "suspect stopped", "busted in a few seconds", bullhorn variants), comms back (dispatch: comms are rerouted) |
 | 6 | `P_CRITICAL` | unit down, multiple units down, state units (felony 3 by speed), federal takeover (felony 5 level), suspect in custody, suspect lost, busted/escaped lines |
 | 5 | `P_HIT` | cop rammed by the suspect (with its hit zone), suspect hit by a cop |
-| 4 | `P_IMPORTANT` | pursuit start, level reports (felony 2, 3, 4, 6), suspect stunt (jump, roll, spin), part gone (fell off), roadblock requested (approved or denied), roadblock ahead / hit / missed, suspect found again, losing the suspect, rhino hit, helicopter (air support approved, on station, going down, midair collision), comms back, other bullhorn lines without a known cop |
+| 4 | `P_IMPORTANT` | pursuit start, level reports (felony 2, 3, 4, 6), suspect stunt (jump, roll, spin), part gone (fell off), roadblock requested (approved or denied), roadblock ahead / hit / missed, suspect found again, losing the suspect, rhino hit, helicopter (air support approved, on station, going down, midair collision), other bullhorn lines without a known cop |
 | 3 | `P_EVENT` | traffic stop, unit responding / on scene, backup on scene, takedown, damaged check-in, unit dropping back, suspect hit traffic, suspect crashed, suspect's damage reported, driver pulling over, suspect evaded the bust, losing update |
 | 2 | `P_AMBIENT` | the random pursuit talk (on scene, sitrep, close, pass, helicopter talk, drop-back request ...), follow-ups on requests, part loose (hanging), air support denied, helicopter low on fuel / disengaging, backup reply |
 | 1 | `P_IDLE` | free-roam talk |

@@ -1977,7 +1977,7 @@ class Director:
                 self.want_music("cooldown_low")
         if self.in_pursuit and self.begun and not self.jam_end_said and t >= self.chatter.jam_until:
             self.jam_end_said = True
-            self.chatter.enqueue([Step("dispatch", "dispatchjammerend")], P_IMPORTANT, 20, "comms back")
+            self.chatter.enqueue([Step("dispatch", "dispatchjammerend")], P_BULLHORN, 20, "comms back")
         if (self.in_pursuit and self.searching or self.repair_pending and not self.in_pursuit) and t >= self.next_losing_update:
             self.next_losing_update = t + random.uniform(20, 35)
             self.say("losingupdate", 15, [Step("dispatch", "losingupdate")], label="losing update")
