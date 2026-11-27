@@ -212,6 +212,9 @@ class Library:
             self.cache[key] = [p for p in found if f"{key}/{p.name}" not in self.blocked] or ([] if not found else found[:0])
         return self.cache[key]
 
+    def has_tag(self, profile: str, action: str, tag: str) -> bool:
+        return any(tag in self.tags.get(f"{profile}/{action}/{f.name}", ()) for f in self.files(profile, action))
+
     def has(self, profile: str, action: str) -> bool:
         return bool(self.files(profile, action))
 
@@ -706,6 +709,20 @@ class Chatter:
         free = [c for c in ok if c not in taken] or ok
         if free:
             (self.fed_units if federal else self.units)[model] = random.choice(free)
+
+    def ensure_tagged(self, model: str | None, action: str, tag: str) -> None:
+        """Like ensure_voice, for a line that only a few voices have (the brake warnings): the unit gets such a voice, kept for the pursuit."""
+        if not model:
+            return
+        voice = self.unit_voice(model)
+        if self.lib.has_tag(voice, action, tag):
+            return
+        pool = self.feds if voice in self.feds else self.cops
+        ok = [c for c in pool if self.lib.has_tag(c, action, tag)]
+        taken = {v for m, v in {**self.units, **self.fed_units}.items() if m != model}
+        free = [c for c in ok if c not in taken] or ok
+        if free:
+            (self.fed_units if voice in self.feds else self.units)[model] = random.choice(free)
 
     def candidates(self, step: Step, used: frozenset | set = frozenset()) -> list[str]:
         out = self._candidates(step, used)
@@ -1625,6 +1642,7 @@ class Director:
             self.brake_since = None
             near = self.st.get("near")
             self.touch(near)
+            self.chatter.ensure_tagged(near, "busting", "brake")
             self.say("brake", 45, [Step("self", "busting", model=near, tags=("=brake",))], prio=P_EVENT, age=4, label="suspect on the brakes")
 
     def on_state(self, d: dict):
