@@ -710,19 +710,13 @@ class Chatter:
         if free:
             (self.fed_units if federal else self.units)[model] = random.choice(free)
 
-    def ensure_tagged(self, model: str | None, action: str, tag: str) -> None:
-        """Like ensure_voice, for a line that only a few voices have (the brake warnings): the unit gets such a voice, kept for the pursuit."""
-        if not model:
-            return
-        voice = self.unit_voice(model)
-        if self.lib.has_tag(voice, action, tag):
-            return
-        pool = self.feds if voice in self.feds else self.cops
-        ok = [c for c in pool if self.lib.has_tag(c, action, tag)]
-        taken = {v for m, v in {**self.units, **self.fed_units}.items() if m != model}
-        free = [c for c in ok if c not in taken] or ok
-        if free:
-            (self.fed_units if voice in self.feds else self.units)[model] = random.choice(free)
+    def unit_with(self, action: str, tag: str, prefer: str | None = None) -> str | None:
+        """A unit in the pursuit whose own voice has a line of this tag (the nearest one, `prefer`, first): a unit keeps its voice,
+        so a line only a few voices have is said by one of them, or not at all."""
+        for m in ([prefer] if prefer else []) + list(self.active):
+            if m and self.lib.has_tag(self.unit_voice(m), action, tag):
+                return m
+        return None
 
     def candidates(self, step: Step, used: frozenset | set = frozenset()) -> list[str]:
         out = self._candidates(step, used)
@@ -1641,9 +1635,10 @@ class Director:
         self.brake_since = getattr(self, "brake_since", None) or prev[0]
         if t - self.brake_since >= self.BRAKE_HOLD:
             self.brake_since = None
-            near = self.st.get("near")
+            near = self.chatter.unit_with("busting", "brake", self.st.get("near"))
+            if near is None:
+                return  # none of the units in the chase has a brake line
             self.touch(near)
-            self.chatter.ensure_tagged(near, "busting", "brake")
             self.say("brake", 45, [Step("self", "busting", model=near, tags=("=brake",))], prio=P_EVENT, age=4, label="suspect on the brakes")
 
     def on_state(self, d: dict):
