@@ -36,7 +36,7 @@ SPEED = 1.0  # --speed: replay clock factor (dry runs)
 DRY = False
 
 # priorities: a higher one goes first and, from two above, cuts a transmission that is already playing
-P_IDLE, P_AMBIENT, P_EVENT, P_IMPORTANT, P_HIT, P_BULLHORN, P_CRITICAL = 1, 2, 3, 4, 5, 5.5, 6  # a unit hit cuts into the talk below it, a bullhorn warning goes before a hit, a unit down (critical) into a hit
+P_IDLE, P_AMBIENT, P_EVENT, P_IMPORTANT, P_HIT, P_CRITICAL, P_BULLHORN, P_CROSS = 1, 2, 3, 4, 5, 6, 6.5, 7  # a unit hit cuts into the talk below it, a bullhorn warning goes before a hit, a unit down (critical) into a hit
 # How long a line stays worth saying (s): a line that has waited longer for its turn is dropped, because what it is about has passed
 # (a hit is old news in 3 s, a unit down or a level change is not). Each say() names its own; these are the ones it does not.
 LINE_AGE = {"joined": 12, "damaged": 10, "dismiss": 15, "stopped": 10, "regained": 20, "losing": 20, "losingupdate": 15}
@@ -337,8 +337,7 @@ class Audio:
         self.voice.play(snd)
         while self.voice.get_busy():
             if abort and abort():
-                self.voice.fadeout(120)  # (a line cut short dies away, it does not stop dead)
-                time.sleep(0.12)
+                self.voice.stop()
                 return False
             time.sleep(0.02)
         return True
@@ -759,10 +758,10 @@ class Chatter:
     def cancel_unit(self, unit: str) -> None:
         """A unit is down: its hit line is dropped from the queue and stopped if it is being said."""
         with self.cv:
-            self.queue = [q for q in self.queue if not (q["prio"] < P_CRITICAL and (q.get("unit") == unit or q["label"] == "damaged check-in"))]
+            self.queue = [q for q in self.queue if not (q.get("unit") == unit or (q["prio"] < P_CRITICAL and q["label"] == "damaged check-in"))]
             cur = self.current
-            if cur is not None and cur["prio"] < P_CRITICAL and (cur.get("unit") == unit or cur["label"] == "damaged check-in"):
-                cur["abort"] = True  # (a hit line of the unit, or anybody asking whether units are all right: nobody is, now)
+            if cur is not None and (cur.get("unit") == unit or (cur["prio"] < P_CRITICAL and cur["label"] == "damaged check-in")):
+                cur["abort"] = True  # (what the unit was saying, a bullhorn too, and anybody asking whether units are all right: nobody is, now)
 
     def enqueue(self, steps: list[Step], prio: int = P_EVENT, max_age: float = 10.0, label: str = "", interrupt: bool = False,
                 unit: str | None = None) -> None:
@@ -790,7 +789,8 @@ class Chatter:
             )
             cur = self.current
             if cur is not None:
-                if interrupt and prio > cur["prio"]:  # a hit or a unit down stops the talk of lower priority at once
+                # only a line that opens with static (a hit, a unit down) cuts what is being said, at once; any other line waits for the clip
+                if interrupt and steps and steps[0].pre == "static" and prio > cur["prio"]:
                     cur["abort"] = True
                 elif prio >= cur["prio"] + 2:  # an important line goes before a routine one: the clip being said ends, the rest of its talk is dropped
                     cur["yield"] = True
@@ -855,7 +855,7 @@ class Chatter:
         if pre_name:
             pre = self.lib.pick("misc", pre_name)
             if pre:
-                clips.append(("under", pre) if step.under and pre_name == step.pre else pre)
+                clips.append(pre)  # (the static or the tone is played to its end: the unit speaks the moment it is over)
         head, tail = AROUND.get(step.action, ((), ()))
         if step.callsign:
             head = ("identify", *head)
@@ -890,7 +890,7 @@ class Chatter:
         while True:
             with self.cv:
                 while True:
-                    ready = [q for q in self.queue if not self.hold or q["prio"] >= P_CRITICAL]  # the end of a pursuit speaks over its cutscene
+                    ready = [q for q in self.queue if not self.hold or q["prio"] == P_CRITICAL]  # the end of a pursuit speaks over its cutscene
                     if ready:
                         break
                     self.cv.wait()
@@ -1013,6 +1013,7 @@ class Director:
         self.joins = 0  # units that joined the pursuit
         self.losing_at = 0.0  # when "he is getting away" is due (the search has lasted)
         self.losing_said = False  # it was said: "found him again" follows when he is
+        self.last_copram = -1e9  # when a unit last said it hit the suspect
         self.cooldown_music_at = 0.0  # when the cooldown song is due (he has been lost long enough)
         self.followup: tuple | None = None  # (what was asked for, when a unit asks after it, the joins then): units or a roadblock that was approved
         self.backup_coming: int | None = None  # the joins when backup was approved: the next unit to join is that backup
@@ -1402,7 +1403,7 @@ class Director:
         self.touch(model)
         if model in self.chatter.cross_keys and not self.cross_said and self.begun:  # Cross arrives: he says who he is and that he takes over
             self.cross_said = True
-            self.say("cross_in", 5, [Step("cross", "onscene")], prio=P_IMPORTANT, age=15, label="Cross takes over")
+            self.say("cross_in", 5, [Step("cross", "onscene")], prio=P_CROSS, age=15, label="Cross takes over")
             return
         if not self.begun and now() - self.started_at > 25:  # the chase has gone on without a level or a "resisting" line
             self._begin()
@@ -1430,7 +1431,7 @@ class Director:
         if self.begun:
             answer = "damaged" if self.chatter.lib.has(self.chatter.unit_voice(self.chatter.resolve(model)), "damaged") else "acknowledgegeneral"  # (a "copy", "10-4")
             asker = "air" if self.heli is not None and self.heli["arrived"] and random.random() < 0.3 else "other"  # "you guys okay down there?"
-            self.say("damaged", 45, [Step(asker, "damagedcheckin"), Step("self", answer, model=model)], label="damaged check-in", unit=model)
+            self.say("damaged", 180, [Step(asker, "damagedcheckin"), Step("self", answer, model=model)], label="damaged check-in", unit=model)
 
     def on_cop_wrecked(self, model, car=None):
         model = car_key(model, car)
@@ -1454,7 +1455,8 @@ class Director:
         self.forget(model)
 
     # -- collisions
-    HIT_COOLDOWN = 12.0  # s between two hit reports of one unit
+    HIT_COOLDOWN = 60.0  # s between two hit reports of one unit
+    COPRAM_GAP = 20.0  # s between two "he hit me" lines of the units (the suspect hit by a cop), whichever unit says them
     RAM_FORCE = 2500.0  # a hit on a cop that is stopping the driver counts as a ram from this force (a scrape of 200 to 1300 does not)
     RAM_WINDOW = 6.0  # s a ram counts for the cop's warning line
 
@@ -1487,7 +1489,8 @@ class Director:
                 self.say("rhinohit", 6, [Step("rhino", "rhinohit")], prio=P_IMPORTANT, age=4, label="rhino hit the suspect")
             else:
                 cop = car_key(d["model"], d.get("id") if d.get("id") != "0" else None) if d.get("model") not in ("", "0", None) else None  # the cop who hit him is the one who says it
-                if cop not in self.wrecked_at and self._burst_ok("hit"):
+                if cop not in self.wrecked_at and now() - self.last_copram >= self.COPRAM_GAP and self._burst_ok("hit"):
+                    self.last_copram = now()
                     self.say("copram", 8, [Step("self", "rammedenemy", model=cop)], prio=P_HIT, age=3, interrupt=True, label="suspect hit by a cop", unit=cop)
         elif self.searching:
             pass  # the cops have lost him: nobody sees him hit traffic, a roadblock or the world
@@ -1629,7 +1632,9 @@ class Director:
             if t - self.stopped_since > 3 and not self.stop_said:
                 self.stop_said = True
                 action = "bullhorn/arrest" if random.random() < 0.5 else "busting"
-                self.say("stopped", 15, [Step("self", action)], prio=P_EVENT, label="suspect stopped")
+                horn = self.st.get("near") if action.startswith("bullhorn") else None  # (the cop who is nearest has the loudspeaker)
+                self.touch(horn)
+                self.say("stopped", 15, [Step("self", action, model=horn)], prio=P_BULLHORN if horn else P_EVENT, label="suspect stopped", unit=horn)
         elif speed >= 6:
             if self.stop_said and self.begun and not self.searching:  # got away from the cops closing in
                 self.say("bustevaded", 20, [Step("self", "bustevaded")], prio=P_EVENT, age=6, label="suspect evaded the bust")
@@ -1642,7 +1647,7 @@ class Director:
                     near = self.st["near"]  # the cop who is close is the one who says it (bullhorn included)
                     self.touch(near)
                     self.say("close", 25, [Step("self", action, model=near)], prio=P_BULLHORN if action.startswith("bullhorn") else P_EVENT, age=4,
-                             label="cop close to the suspect")  # (a bullhorn warning goes before the hit lines)
+                             label="cop close to the suspect", unit=near if action.startswith("bullhorn") else None)  # (a bullhorn warning goes before the hit lines)
             else:
                 self.near_since = None
             if nearest > 150:
@@ -1725,7 +1730,10 @@ class Director:
             return
         self.stop_said = True  # the state line's "suspect stopped" would say the same
         action = "bullhorn/arrest" if random.random() < 0.5 else "busting"
-        self.say("busting", 8, [Step("self", action)], prio=P_IMPORTANT, age=4, interrupt=True, label="busted in a few seconds")
+        horn = (self.st or {}).get("near") if action.startswith("bullhorn") else None
+        self.touch(horn)
+        self.say("busting", 8, [Step("self", action, model=horn)], prio=P_BULLHORN if horn else P_IMPORTANT, age=4, interrupt=True, label="busted in a few seconds",
+                 unit=horn)
 
     def on_busting_stopped(self):
         pass
