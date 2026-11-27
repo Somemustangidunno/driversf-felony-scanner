@@ -831,12 +831,13 @@ class Chatter:
                     q["born"] = now()
             self.cv.notify_all()
 
-    def cancel_labels(self, labels: tuple) -> None:
-        """Drop the queued talk with one of these labels and stop it if it is being said (the moment it was for has passed)."""
+    def cancel_labels(self, labels: tuple, stop_now: bool = False) -> None:
+        """Drop the queued talk with one of these labels and stop it if it is being said (the moment it was for has passed):
+        the clip ends first, or at once with stop_now."""
         with self.cv:
             self.queue = [q for q in self.queue if q["label"] not in labels]
             if self.current is not None and self.current["label"] in labels:
-                self.current["yield"] = True  # (the clip that is being said ends; the rest is dropped)
+                self.current["abort" if stop_now else "yield"] = True  # (the rest is dropped)
 
     def cancel_all(self, stop_now: bool = True) -> None:
         """A pursuit ended: what was queued is dropped and (stop_now) what is being said stops."""
@@ -1737,7 +1738,7 @@ class Director:
         said, self.losing_said, self.losing_at = self.losing_said, False, 0.0
         if self.in_pursuit:
             # dispatch's search talk (the perimeter, the updates) is out of date: it stops, and the unit says he found him
-            self.chatter.cancel_labels(self.SEARCH_TALK)
+            self.chatter.cancel_labels(self.SEARCH_TALK, stop_now=True)  # (cut at once: search talk over a found suspect)
             if self.takeover_waits:
                 self._takeover()
             if said:  # (a search that did not last was never said: nobody says he is found)
@@ -1757,7 +1758,7 @@ class Director:
     def on_reported_spot(self):
         """A patrol cop has spotted a reported vehicle (a crime report, or a car that escaped and was not repaired): the
         chase starts at once, and the cop says he found a wanted suspect, not that he is stopping a driver."""
-        self.chatter.cancel_labels(self.SEARCH_TALK + self.LOST_TALK)  # the search is over: found
+        self.chatter.cancel_labels(self.SEARCH_TALK + self.LOST_TALK, stop_now=True)  # the search is over: found
         if not self.in_pursuit:
             self.on_pursuit_start()
         self.reported_spot = True
