@@ -64,6 +64,7 @@ RULES = {
         "roadblock": r"\bblock\b|road ?block|low block|1073",
         "backup": (r"cover|units?|backup|reinforce", r"block|1073"),
     },
+    "busting": {"brake": r"brak"},  # the suspect on the brakes (the other busting lines are "hold on / wait")
     "roadblockhit": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
     "roadblockmissed": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
 }

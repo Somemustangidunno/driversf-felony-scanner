@@ -13,7 +13,7 @@ for its turn before it is dropped ("not worth saying any more").
 | 6 | `P_CRITICAL` | unit down, multiple units down, state units (felony 3 by speed), federal takeover (felony 5 level), suspect in custody, suspect lost, busted/escaped lines |
 | 5 | `P_HIT` | cop rammed by the suspect (with its hit zone), suspect hit by a cop |
 | 4 | `P_IMPORTANT` | pursuit start, level reports (felony 2, 3, 4, 6), roadblock requested (approved or denied), roadblock ahead / hit / missed, suspect found again, losing the suspect, rhino hit, helicopter (air support approved, on station, going down, midair collision), other bullhorn lines without a known cop |
-| 3 | `P_EVENT` | suspect stunt (jump, roll, spin), part gone (fell off), takedown, suspect hit traffic, traffic stop, driver pulling over, suspect evaded the bust |
+| 3 | `P_EVENT` | suspect stunt (jump, roll, spin), part gone (fell off), takedown, suspect hit traffic, suspect on the brakes, traffic stop, driver pulling over, suspect evaded the bust |
 | 2 | `P_AMBIENT` | what can be said later: unit responding / on scene, backup on scene, damaged check-in, unit dropping back, suspect crashed, suspect's damage reported, losing update, the random pursuit talk (sitrep, close, pass, helicopter talk ...), follow-ups on requests, part loose (hanging), air support denied, helicopter low on fuel / disengaging, backup reply |
 | 1 | `P_IDLE` | free-roam talk |
 
@@ -56,6 +56,7 @@ Urgent talk is old news in seconds; what is not urgent can wait.
 | Cross takes over | once per pursuit |
 | suspect stunt | 12 s |
 | part gone / part loose | 5 s between two part lines; hanging parts wait 20-60 s |
+| suspect on the brakes | 45 s (slowing >= 6 mph/s for 2.5 s) |
 | roadblock requested | 40 s |
 | bullhorn "close" | 25 s |
 | losing the suspect | said only after 3 s lost |

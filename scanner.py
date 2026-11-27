@@ -1603,6 +1603,29 @@ class Director:
         self.say("damage", 8, [Step("self", "enemycrashed", tags=tags)], prio=P_AMBIENT, age=15, label=label)
 
     # -- state of the pursuit
+    BRAKE_DECEL = 6.0  # mph/s of slowing down that counts as the suspect on the brakes (the game logs no pedal, so the speed tells)
+    BRAKE_HOLD = 2.5  # s of that slowing down before a unit says so
+    BRAKE_MIN_SPEED = 25.0  # mph the suspect was doing when he started
+
+    def _brake_step(self, speed, dmg_before, dmg_now, t, chasers):
+        """Brakes pressed = speed falling fast; held for BRAKE_HOLD seconds (a crash, which drops the speed with damage, is not it)."""
+        prev = getattr(self, "_brake_prev", None)
+        self._brake_prev = (t, speed)
+        if prev is None or t - prev[0] > 5:
+            self.brake_since = None
+            return
+        dt = max(t - prev[0], 0.1)
+        braking = chasers and self.begun and prev[1] >= self.BRAKE_MIN_SPEED and (prev[1] - speed) / dt >= self.BRAKE_DECEL and dmg_now - dmg_before < 0.05
+        if not braking:
+            self.brake_since = None
+            return
+        self.brake_since = getattr(self, "brake_since", None) or prev[0]
+        if t - self.brake_since >= self.BRAKE_HOLD:
+            self.brake_since = None
+            near = self.st.get("near")
+            self.touch(near)
+            self.say("brake", 45, [Step("self", "busting", model=near, tags=("=brake",))], prio=P_EVENT, age=4, label="suspect on the brakes")
+
     def on_state(self, d: dict):
         """The pursuit's status line (every 1.5 s): a cutscene, a roadblock coming and passed, a stop, cops close or far."""
         t = now()
@@ -1617,6 +1640,7 @@ class Director:
             return
         self._damage_step(before, self.st["damage"], t)
         self.slow_since = (self.slow_since or t) if (speed < 8 and chasers) else None
+        self._brake_step(speed, before, self.st["damage"], t, chasers)
         if self.stop_fine and speed >= 14:  # driving away: he is not pulling over
             self.chatter.cancel_labels(("driver pulling over",))
             self.stop_fine = False
