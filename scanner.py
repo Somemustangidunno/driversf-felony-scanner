@@ -710,10 +710,10 @@ class Chatter:
         if free:
             (self.fed_units if federal else self.units)[model] = random.choice(free)
 
-    def unit_with(self, action: str, tag: str, prefer: str | None = None) -> str | None:
+    def unit_with(self, action: str, tag: str, prefer: str | None = None, extra: tuple = ()) -> str | None:
         """A unit in the pursuit whose own voice has a line of this tag (the nearest one, `prefer`, first): a unit keeps its voice,
         so a line only a few voices have is said by one of them, or not at all."""
-        for m in ([prefer] if prefer else []) + list(self.active):
+        for m in ([prefer] if prefer else []) + list(self.active) + list(extra):
             if m and self.lib.has_tag(self.unit_voice(m), action, tag):
                 return m
         return None
@@ -1635,7 +1635,8 @@ class Director:
         self.brake_since = getattr(self, "brake_since", None) or prev[0]
         if t - self.brake_since >= self.BRAKE_HOLD:
             self.brake_since = None
-            near = self.chatter.unit_with("busting", "brake", self.st.get("near"))
+            heli = (AIR_KEY,) if self.heli is not None and self.heli["arrived"] else ()  # (the helicopter has brake lines too)
+            near = self.chatter.unit_with("busting", "brake", self.st.get("near"), heli)
             if near is None:
                 return  # none of the units in the chase has a brake line
             self.touch(near)
