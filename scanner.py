@@ -1666,7 +1666,7 @@ class Director:
                 action = "bullhorn/arrest" if random.random() < 0.5 else "busting"
                 horn = self.st.get("near") if action.startswith("bullhorn") else None  # (the cop who is nearest has the loudspeaker)
                 self.touch(horn)
-                self.say("stopped", 15, [Step("self", action, model=horn, tags=("countdown",))], prio=P_BULLHORN if horn else P_EVENT, label="suspect stopped", unit=horn)
+                self.say("stopped", 15, [Step("self", action, model=horn)], prio=P_BULLHORN if horn else P_EVENT, label="suspect stopped", unit=horn)
         elif speed >= 6:
             if self.stop_said and self.begun and not self.searching:  # got away from the cops closing in
                 self.say("bustevaded", 20, [Step("self", "bustevaded")], prio=P_EVENT, age=6, label="suspect evaded the bust")
@@ -1764,7 +1764,7 @@ class Director:
         action = "bullhorn/arrest" if random.random() < 0.5 else "busting"
         horn = (self.st or {}).get("near") if action.startswith("bullhorn") else None
         self.touch(horn)
-        self.say("busting", 8, [Step("self", action, model=horn, tags=("countdown",))], prio=P_BULLHORN if horn else P_IMPORTANT, age=4, interrupt=True, label="busted in a few seconds",
+        self.say("busting", 8, [Step("self", action, model=horn)], prio=P_BULLHORN if horn else P_IMPORTANT, age=4, interrupt=True, label="busted in a few seconds",
                  unit=horn)
 
     def on_busting_stopped(self):

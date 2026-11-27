@@ -64,7 +64,6 @@ RULES = {
         "roadblock": r"\bblock\b|road ?block|low block|1073",
         "backup": (r"cover|units?|backup|reinforce", r"block|1073"),
     },
-    "busting": {"hold": (r"hold|wait|away|hang on|a second", r"brak")},  # the unnumbered "hold on / wait" lines (the numbered ones: RANGE_RULES)
     "roadblockhit": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
     "roadblockmissed": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
 }
@@ -134,10 +133,6 @@ RANGE_RULES = {
     "pursuitstartwanted": {
         "reinit": _r((9606, 9685)),  # "found the suspect after he escaped, starting the pursuit again": only for a spotted reported vehicle
         "reported": _r((10699, 10742)),  # "a call reported a suspect": only for a spotted reported vehicle
-    },
-    "busting": {
-        "countdown": _r((1984, 2023), (3366, 3462)),  # the suspect is being busted / the unit reports the bust
-        "hold": _r((6973, 7086), (10826, 10900)),  # "wait, hold on" before a ram or a PIT, and busting / pitting talk
     },
     "losing": {"evading": _r((11194, 11272))},  # "he is evading at high speed": not about losing him
     "losingupdate": {"trafficstop": _r((684, 723))},  # a quadrant update of a traffic stop
