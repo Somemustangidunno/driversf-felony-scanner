@@ -337,7 +337,8 @@ class Audio:
         self.voice.play(snd)
         while self.voice.get_busy():
             if abort and abort():
-                self.voice.stop()
+                self.voice.fadeout(120)  # (a line cut short dies away, it does not stop dead)
+                time.sleep(0.12)
                 return False
             time.sleep(0.02)
         return True
@@ -791,8 +792,8 @@ class Chatter:
             if cur is not None:
                 if interrupt and prio > cur["prio"]:  # a hit or a unit down stops the talk of lower priority at once
                     cur["abort"] = True
-                elif prio >= cur["prio"] + 2:  # cut a routine line short for an important one
-                    cur["abort"] = True
+                elif prio >= cur["prio"] + 2:  # an important line goes before a routine one: the clip being said ends, the rest of its talk is dropped
+                    cur["yield"] = True
                 elif prio >= P_CRITICAL and prio > cur["prio"]:  # a critical line waits for no one: the line
                     cur["yield"] = True  # that is being said ends, the rest of its sequence is dropped
             self.cv.notify()
@@ -816,7 +817,7 @@ class Chatter:
         with self.cv:
             self.queue = [q for q in self.queue if q["label"] not in labels]
             if self.current is not None and self.current["label"] in labels:
-                self.current["abort"] = True
+                self.current["yield"] = True  # (the clip that is being said ends; the rest is dropped)
 
     def cancel_all(self, stop_now: bool = True) -> None:
         """A pursuit ended: what was queued is dropped and (stop_now) what is being said stops."""
@@ -1010,6 +1011,8 @@ class Director:
         self.rb_gap = ""  # where the roadblock has its opening: left | middle ("" when not known)
         self.rb_outcome: bool | None = None  # what the game did when it last tried to build a roadblock (True: built)
         self.joins = 0  # units that joined the pursuit
+        self.losing_at = 0.0  # when "he is getting away" is due (the search has lasted)
+        self.losing_said = False  # it was said: "found him again" follows when he is
         self.cooldown_music_at = 0.0  # when the cooldown song is due (he has been lost long enough)
         self.followup: tuple | None = None  # (what was asked for, when a unit asks after it, the joins then): units or a roadblock that was approved
         self.backup_coming: int | None = None  # the joins when backup was approved: the next unit to join is that backup
@@ -1655,9 +1658,7 @@ class Director:
             return
         self.searching = True
         self.chatter.cancel_labels(self.FOUND_TALK)  # he is being lost again: a queued "found him" is out of date
-        self.say("losing", self.SEARCH_GAP, [Step("self", "losing", tags=self._air_tags()), Step("dispatch", "dispbreakaway", "emergency")], prio=P_IMPORTANT,
-                 label="losing the suspect")
-        self.next_losing_update = now() + random.uniform(18, 30)
+        self.losing_at, self.losing_said = now() + self.LOSING_DELAY, False  # (said when the search lasts: see _losing_tick)
         self.cooldown_music_at = now() + self.COOLDOWN_MUSIC_DELAY  # (the search flaps on and off: the song changes only when it lasts)
 
     def _air_tags(self) -> tuple:
@@ -1665,18 +1666,30 @@ class Director:
         return ("air",) if self.heli is not None and self.heli["arrived"] and random.random() < 0.5 else ()
 
     COOLDOWN_MUSIC_DELAY = 4.0  # s he has to be lost before the cooldown song comes
+    LOSING_DELAY = 3.0  # s he has to be lost before a unit says so (the search flaps on and off for a second or two)
+
+    def _losing_tick(self, t: float) -> None:
+        if self.losing_at and t >= self.losing_at:
+            self.losing_at = 0.0
+            if self.in_pursuit and self.searching:
+                self.losing_said = True
+                self.say("losing", self.SEARCH_GAP, [Step("self", "losing", tags=self._air_tags()), Step("dispatch", "dispbreakaway", "emergency")],
+                         prio=P_IMPORTANT, label="losing the suspect")
+                self.next_losing_update = t + random.uniform(18, 30)
 
     def on_escaping_stopped(self):
         if not self.searching:
             return
         self.searching = False
         self.cooldown_music_at = 0.0
+        said, self.losing_said, self.losing_at = self.losing_said, False, 0.0
         if self.in_pursuit:
             # dispatch's search talk (the perimeter, the updates) is out of date: it stops, and the unit says he found him
             self.chatter.cancel_labels(self.SEARCH_TALK)
             if self.takeover_waits:
                 self._takeover()
-            self.say("regained", self.SEARCH_GAP, [Step("self", "foundenemy", "emergency")], prio=P_IMPORTANT, label="suspect found again")
+            if said:  # (a search that did not last was never said: nobody says he is found)
+                self.say("regained", self.SEARCH_GAP, [Step("self", "foundenemy", "emergency")], prio=P_IMPORTANT, label="suspect found again")
             self.want_music("heat")
 
     def _set_repair(self, pending: bool) -> None:
@@ -1945,6 +1958,7 @@ class Director:
             self._heli_tick(t)
         self._part_tick(t)
         self._followup_tick(t)
+        self._losing_tick(t)
         if self.cooldown_music_at and t >= self.cooldown_music_at:
             self.cooldown_music_at = 0.0
             if self.in_pursuit and self.searching:
