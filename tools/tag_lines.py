@@ -64,6 +64,7 @@ RULES = {
         "roadblock": r"\bblock\b|road ?block|low block|1073",
         "backup": (r"cover|units?|backup|reinforce", r"block|1073"),
     },
+    "stuntspin": {"brake": r"brak"},  # a spin stunt line about the brakes: the spin talk stays what it was, and it is a braking line as well
     "busting": {"brake": r"brak"},  # the suspect on the brakes (the other busting lines are "hold on / wait")
     "roadblockhit": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
     "roadblockmissed": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
@@ -74,6 +75,8 @@ RULES = {
 # inbound (the temp_ lines), the level (copspeech.big60xx: "pursuit is now at condition five") and who commands now (big53xx: "federal
 # agents are taking control"). The takeover chatter asks for them by tag; the plain level report asks for "level".
 FILE_RULES = {
+    # the helicopter's busting folder: temp to temp_part6 are brake lines (the first two transcripts are garbled; the "(2)" files are not)
+    ("air", "busting"): {"brake": r"^temp(_part[2-6])?\.mp3$"},
     ("dispatch", "heat3"): {"inbound": r"^temp", "level": r"^copspeech\.big60\d\d", "control": r"^copspeech\.big53\d\d"},
     ("dispatch", "heat5"): {"inbound": r"^temp", "level": r"^copspeech\.big60\d\d", "control": r"^copspeech\.big53\d\d"},
     # the helicopter's collision folder holds minor bumps (it carries on) and serious ones (it may have to put down): only the minor ones are asked for

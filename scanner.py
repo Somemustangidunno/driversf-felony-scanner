@@ -212,9 +212,6 @@ class Library:
             self.cache[key] = [p for p in found if f"{key}/{p.name}" not in self.blocked] or ([] if not found else found[:0])
         return self.cache[key]
 
-    def has_tag(self, profile: str, action: str, tag: str) -> bool:
-        return any(tag in self.tags.get(f"{profile}/{action}/{f.name}", ()) for f in self.files(profile, action))
-
     def has(self, profile: str, action: str) -> bool:
         return bool(self.files(profile, action))
 
@@ -227,12 +224,12 @@ class Library:
         files = self.files(profile, action)
         if self.tags:
             def tagged(f):
-                return list(self.tags.get(f"{profile}/{action}/{f.name}", ()))
+                return [t for t in self.tags.get(f"{profile}/{action}/{f.name}", ()) if not (action == "stuntspin" and t == "brake")]  # (a spin line about the brakes is a spin line too)
             files = [f for f in files if not tagged(f) or set(tagged(f)) <= set(want)]
             hit = [f for f in files if tagged(f) and set(tagged(f)) & set(want)]
             files = hit or files
             if required:
-                files = [f for f in files if set(tagged(f)) & required]
+                files = [f for f in files if required & set(self.tags.get(f"{profile}/{action}/{f.name}", ()))]
         elif required:
             return None
         if not files:
@@ -710,13 +707,20 @@ class Chatter:
         if free:
             (self.fed_units if federal else self.units)[model] = random.choice(free)
 
-    def unit_with(self, action: str, tag: str, prefer: str | None = None, extra: tuple = ()) -> str | None:
-        """A unit in the pursuit whose own voice has a line of this tag (the nearest one, `prefer`, first): a unit keeps its voice,
+    BRAKE_ACTIONS = ("busting", "stuntspin")  # the folders that hold lines about the suspect on the brakes (tagged "brake")
+
+    def brake_speaker(self, prefer: str | None = None, extra: tuple = ()) -> tuple[str | None, str | None]:
+        """(a unit in the pursuit, the folder) whose own voice has a brake line: the nearest unit, `prefer`, first. A unit keeps its voice,
         so a line only a few voices have is said by one of them, or not at all."""
         for m in ([prefer] if prefer else []) + list(self.active) + list(extra):
-            if m and self.lib.has_tag(self.unit_voice(m), action, tag):
-                return m
-        return None
+            if not m:
+                continue
+            voice = self.unit_voice(m)
+            have = [(a, len([f for f in self.lib.files(voice, a) if "brake" in self.lib.tags.get(f"{voice}/{a}/{f.name}", ())])) for a in self.BRAKE_ACTIONS]
+            have = [(a, n) for a, n in have if n]
+            if have:
+                return m, random.choices([a for a, _ in have], [n for _, n in have])[0]
+        return None, None
 
     def candidates(self, step: Step, used: frozenset | set = frozenset()) -> list[str]:
         out = self._candidates(step, used)
@@ -1636,11 +1640,11 @@ class Director:
         if t - self.brake_since >= self.BRAKE_HOLD:
             self.brake_since = None
             heli = (AIR_KEY,) if self.heli is not None and self.heli["arrived"] else ()  # (the helicopter has brake lines too)
-            near = self.chatter.unit_with("busting", "brake", self.st.get("near"), heli)
+            near, action = self.chatter.brake_speaker(self.st.get("near"), heli)
             if near is None:
                 return  # none of the units in the chase has a brake line
             self.touch(near)
-            self.say("brake", 45, [Step("self", "busting", model=near, tags=("=brake",))], prio=P_EVENT, age=4, label="suspect on the brakes")
+            self.say("brake", 45, [Step("self", action, model=near, tags=("=brake",))], prio=P_EVENT, age=4, label="suspect on the brakes")
 
     def on_state(self, d: dict):
         """The pursuit's status line (every 1.5 s): a cutscene, a roadblock coming and passed, a stop, cops close or far."""
