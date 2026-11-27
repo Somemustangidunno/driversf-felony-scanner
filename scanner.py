@@ -1247,7 +1247,7 @@ class Director:
         if intro:
             self.want_music("intro")
         opening = "pursuitstartwanted" if self.reported_spot else random.choice(["pursuitstartwanted", "pursuitstartranaway"])
-        steps = [Step("self", opening, pre="emergency")]
+        steps = [Step("self", opening, pre="emergency", tags=("reinit", "reported") if self.reported_spot else ())]
         tier = "pursuitstartacknowledgehigh" if self.heat >= 4 else "pursuitstartacknowledgemed" if self.heat >= 2 else "pursuitstartacknowledge"
         steps.append(Step("dispatch", tier if self.chatter.lib.has("dispatch", tier) else "pursuitstartacknowledge"))
         self.say("start", 5, steps, prio=P_IMPORTANT, age=15, label="pursuit start")
@@ -1562,6 +1562,8 @@ class Director:
             return
         self.rb_announced, self.rb_waiting = True, False
         tags = (self.rb_gap,) if self.rb_gap else ()
+        if random.random() < 0.5:  # (the units that chase say he is approaching it)
+            tags = ("approach",)
         self.rb_gap = ""
         self.say("roadblock", 20, [Step(random.choice(["self", "dispatch"]), "roadblockdeployed", tags=tags)], prio=P_IMPORTANT, age=6, label="roadblock ahead")
 
@@ -1664,7 +1666,7 @@ class Director:
                 action = "bullhorn/arrest" if random.random() < 0.5 else "busting"
                 horn = self.st.get("near") if action.startswith("bullhorn") else None  # (the cop who is nearest has the loudspeaker)
                 self.touch(horn)
-                self.say("stopped", 15, [Step("self", action, model=horn)], prio=P_BULLHORN if horn else P_EVENT, label="suspect stopped", unit=horn)
+                self.say("stopped", 15, [Step("self", action, model=horn, tags=("countdown",))], prio=P_BULLHORN if horn else P_EVENT, label="suspect stopped", unit=horn)
         elif speed >= 6:
             if self.stop_said and self.begun and not self.searching:  # got away from the cops closing in
                 self.say("bustevaded", 20, [Step("self", "bustevaded")], prio=P_EVENT, age=6, label="suspect evaded the bust")
@@ -1672,8 +1674,8 @@ class Director:
         if self.begun and not self.searching:
             if 0 <= nearest < 25:
                 self.near_since = self.near_since or t
-                if t - self.near_since > 4:
-                    action = "bullhorn/closetoenemy" if random.random() < 0.25 else "closetoenemy"
+                if t - self.near_since > 4 and (chasers >= 2 or random.random() < 0.25):  # (the plain lines tell the others which side to take: with two cops or more)
+                    action = "bullhorn/closetoenemy" if chasers < 2 or random.random() < 0.25 else "closetoenemy"
                     near = self.st["near"]  # the cop who is close is the one who says it (bullhorn included)
                     self.touch(near)
                     self.say("close", 25, [Step("self", action, model=near)], prio=P_BULLHORN if action.startswith("bullhorn") else P_EVENT, age=4,
@@ -1762,7 +1764,7 @@ class Director:
         action = "bullhorn/arrest" if random.random() < 0.5 else "busting"
         horn = (self.st or {}).get("near") if action.startswith("bullhorn") else None
         self.touch(horn)
-        self.say("busting", 8, [Step("self", action, model=horn)], prio=P_BULLHORN if horn else P_IMPORTANT, age=4, interrupt=True, label="busted in a few seconds",
+        self.say("busting", 8, [Step("self", action, model=horn, tags=("countdown",))], prio=P_BULLHORN if horn else P_IMPORTANT, age=4, interrupt=True, label="busted in a few seconds",
                  unit=horn)
 
     def on_busting_stopped(self):
@@ -2030,7 +2032,7 @@ class Director:
         pool = [(1, "amb_onscene", 30, [Step("self", "onscene", callsign=True)], "unit on scene")]
         if near:
             pool += [
-                (3, "amb_close", 30, [Step("self", "closetoenemy", model=st.get("near"))], "cop close to the suspect"),
+                (3, "amb_close", 30, [Step("self", "closetoenemy" if st["chasers"] >= 2 else "bullhorn/closetoenemy", model=st.get("near"))], "cop close to the suspect"),
                 (2, "amb_aggr", 40, [Step("self", "aggressive"), Step("other", "acknowledgegeneral")], "cops move in"),
                 (1, "amb_pass", 40, [Step("self", "passive"), Step("other", "acknowledgegeneral")], "cops hold back"),
             ]

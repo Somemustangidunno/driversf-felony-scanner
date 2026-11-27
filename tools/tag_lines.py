@@ -64,6 +64,7 @@ RULES = {
         "roadblock": r"\bblock\b|road ?block|low block|1073",
         "backup": (r"cover|units?|backup|reinforce", r"block|1073"),
     },
+    "busting": {"hold": (r"hold|wait|away|hang on|a second", r"brak")},  # the unnumbered "hold on / wait" lines (the numbered ones: RANGE_RULES)
     "roadblockhit": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
     "roadblockmissed": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
 }
@@ -123,6 +124,50 @@ AIR = (r"\bair (support|unit|one|two|cover|five|three)\b|\bfast air\b|\b(chopper
        r"|\boverwatch\b|\baerial\b|\beye in the sky\b")
 
 
+# Tags by copspeech number (the hand-made map of what each numbered file is: docs/copspeech-crossref.txt). Used for the numbered files of a folder;
+# an unnumbered (temp) file falls back to the transcript rules. A tagged line is said only when a situation asks for its tag.
+def _r(*spans):
+    return [(a, b) for a, b in spans]
+
+
+RANGE_RULES = {
+    "pursuitstartwanted": {
+        "reinit": _r((9606, 9685)),  # "found the suspect after he escaped, starting the pursuit again": only for a spotted reported vehicle
+        "reported": _r((10699, 10742)),  # "a call reported a suspect": only for a spotted reported vehicle
+    },
+    "busting": {
+        "countdown": _r((1984, 2023), (3366, 3462)),  # the suspect is being busted / the unit reports the bust
+        "hold": _r((6973, 7086), (10826, 10900)),  # "wait, hold on" before a ram or a PIT, and busting / pitting talk
+    },
+    "losing": {"evading": _r((11194, 11272))},  # "he is evading at high speed": not about losing him
+    "losingupdate": {"trafficstop": _r((684, 723))},  # a quadrant update of a traffic stop
+    "roadblockdeployed": {"approach": _r((9253, 9313), (9430, 9449))},  # "the suspect is approaching the roadblock": said by the chasers / the roadblock units
+    "aggressive": {
+        # the game has no spike strips or smoke, and no mobile block, vehicle box, chicane or rolling roadblock
+        "spikes": _r((6351, 6359), (6651, 6666), (6713, 6728), (6769, 6784), (9742, 9757), (9814, 9829), (9886, 9901)),
+        "rollblock": _r((6328, 6335), (6611, 6634), (6675, 6698), (6737, 6760), (6797, 6832), (9694, 9701), (9766, 9773), (9838, 9843)),
+    },
+    "requestbackup": {"rhino": _r((2717, 2724), (2749, 2756), (2781, 2788), (2825, 2836), (2845, 2852), (2869, 2876), (2893, 2900), (2921, 2932))},
+    "enemycrashed": {"idiot": _r((3497, 3500), (3535, 3538), (3573, 3576), (3607, 3610), (3628, 3629), (3662, 3665), (3698, 3701), (3744, 3749))},
+    "rammed": {  # authoritative for the numbered files (the transcripts guess the side wrong now and then)
+        "front": _r((7245, 7328)),  # head-on
+        "rear": _r((7329, 7409)),
+        "side": _r((7410, 7575)),  # side-swipe and T-bone
+    },
+}
+AUTHORITATIVE = {"rammed"}  # the range tags replace the transcript's for a numbered file
+# folders where the name rules and the transcript rules both apply
+BOTH = {"busting", "stuntspin"}
+
+
+def range_tags(action: str, name: str):
+    m = re.fullmatch(r"copspeech\.big(\d+)\.mp3", name)
+    if not m:
+        return None
+    n = int(m.group(1))
+    return [t for t, spans in RANGE_RULES.get(action, {}).items() if any(a <= n <= b for a, b in spans)]
+
+
 def matches(rx, text: str) -> bool:
     """A rule is a regular expression, or (the words that make the tag, the words that rule it out)."""
     if isinstance(rx, tuple):
@@ -141,8 +186,10 @@ def main() -> None:
         except ValueError:
             continue
         voice, action, name = (row["f"].split("/") + ["", "", ""])[:3]
-        rules = {} if (voice, action) in FILE_RULES else RULES.get(action, {})  # (a voice whose files are told apart by name is not read twice)
-        found = [t for t, rx in rules.items() if matches(rx, row.get("t", ""))]
+        rules = {} if (voice, action) in FILE_RULES and action not in BOTH else RULES.get(action, {})  # (a voice whose files are told apart by name is not read twice)
+        ranged = range_tags(action, name) if action in RANGE_RULES else None
+        found = [] if (ranged is not None and action in AUTHORITATIVE) else [t for t, rx in rules.items() if matches(rx, row.get("t", ""))]
+        found += ranged or []
         found += [t for t, rx in FILE_RULES.get((voice, action), {}).items() if re.search(rx, name)]
         if voice != "air" and re.search(AIR, row.get("t", ""), re.I):
             found.append("air")
