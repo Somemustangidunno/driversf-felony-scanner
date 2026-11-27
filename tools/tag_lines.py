@@ -52,6 +52,13 @@ RULES = {
         "rear": r"rear[- ]?end|from behind|\brear\b|back end|(bump|hit|hit in|into) (my|our) back\b|\bback major\b",
         "front": r"head[- ]?on|head[- ]?to[- ]?head|head off|front end|\bfront\b|windshield|\bhit (me|us) head\b",
     },
+    # requests for help: units ("cover", "backup"), a roadblock ("block", "1073"), the helicopter (tagged "air" by AIR below), or a chase-up of an
+    # earlier request ("status on my 1044", "what's the hold up on the rhinos"); a plain request for units is asked for without tags
+    "requestbackup": {
+        "roadblock": r"\bblock\b|\broad ?block|\brule block|\b10-?73\b|\b1073\b",
+        "spikes": r"spike|1067|\bspac\b|strap|strip",
+        "status": r"\bstatus\b|\bupdate\b|what'?s (the|a) hold ?up|\bwhere'?s my\b|\bsit-?rap\b|\bc-?rep\b|what'?s the (lay|word|story)|\bhow long\b|\bany word\b|check out on",
+    },
     "roadblockhit": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
     "roadblockmissed": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
 }
@@ -67,6 +74,8 @@ FILE_RULES = {
     ("air", "hit"): {"minor": r"^(copspeech\.big(7087|7088|7092|7093|7094|7095|7173|7174)\.mp3|undercover1(_part(2|5|6|7|8|9|10))?\.mp3)$"},
     # Cross's answers to a denied request share one folder: 8232-8251 ask for backup, 8264-8281 for a roadblock; the last two
     # ("call me on the district", "call the other districts") fit either and are never asked for (tagged multi)
+    # the speech recogniser heard "fast air" as "fast there" and "capac there": a federal officer asking the helicopter to look
+    ("fed2", "losing"): {"air": r"^temp_part(7|2) \(4\)\.mp3$"},
     ("cross", "denybackupacknowledge"): {
         "backup": r"^copspeech\.big82(3\d|4\d|5[01])\.mp3$",
         "roadblock": r"^copspeech\.big82(6\d|7\d|80|81)\.mp3$",

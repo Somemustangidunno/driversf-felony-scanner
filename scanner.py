@@ -1340,7 +1340,7 @@ class Director:
             return
         kind = d.get("kind")
         if kind in ("jump", "roll", "spin"):
-            self.say("stunt" + kind, 12, [Step("self", "stunt" + kind)], prio=P_EVENT, age=6, label="suspect stunt: " + kind)
+            self.say("stunt" + kind, 12, [Step("self", "stunt" + kind)], prio=P_IMPORTANT, age=8, label="suspect stunt: " + kind)
 
     def forget(self, key) -> None:
         """A car that is down or dismissed does not speak any more (the voice it had is kept for the line it is saying)."""
@@ -1468,7 +1468,9 @@ class Director:
         if not self.chatter.ready("rbrequest", 40):
             return
         answer = "dispatchacknowledgerequest" if outcome else "dispatchdenyrequest"
-        steps = [Step("self", "roadblockdeployed", tags=("request",)), Step("dispatch", answer)]
+        # the request is a roadblock line of a unit, or a request for one from the unit's help-request lines
+        asking = Step("self", "requestbackup", tags=("=roadblock",)) if random.random() < 0.4 else Step("self", "roadblockdeployed", tags=("request",))
+        steps = [asking, Step("dispatch", answer)]
         if not outcome:  # Cross, when he is in the chase, answers the refusal himself
             steps.append(Step("cross", "denybackupacknowledge", tags=("roadblock",)) if self.cross_here else Step("self", "denyrequest"))
         self.chatter.enqueue(steps, P_IMPORTANT, 10, "roadblock requested, " + ("approved" if outcome else "denied"))
@@ -1596,9 +1598,14 @@ class Director:
             return
         self.searching = True
         self.chatter.cancel_labels(self.FOUND_TALK)  # he is being lost again: a queued "found him" is out of date
-        self.say("losing", self.SEARCH_GAP, [Step("self", "losing"), Step("dispatch", "dispbreakaway", "emergency")], prio=P_IMPORTANT, label="losing the suspect")
+        self.say("losing", self.SEARCH_GAP, [Step("self", "losing", tags=self._air_tags()), Step("dispatch", "dispbreakaway", "emergency")], prio=P_IMPORTANT,
+                 label="losing the suspect")
         self.next_losing_update = now() + random.uniform(18, 30)
         self.want_music("cooldown_high")
+
+    def _air_tags(self) -> tuple:
+        """With the helicopter up, half of the "I have lost him" lines may be the ones that ask it ("fast air, you still got your eye on him?")."""
+        return ("air",) if self.heli is not None and self.heli["arrived"] and random.random() < 0.5 else ()
 
     def on_escaping_stopped(self):
         if not self.searching:
