@@ -1603,9 +1603,9 @@ class Director:
         self.say("damage", 8, [Step("self", "enemycrashed", tags=tags)], prio=P_AMBIENT, age=15, label=label)
 
     # -- state of the pursuit
-    BRAKE_DECEL = 6.0  # mph/s of slowing down that counts as the suspect on the brakes (the game logs no pedal, so the speed tells)
+    BRAKE_DECEL = 3.5  # m/s per s of slowing down that counts as the suspect on the brakes (the game logs no pedal, so the speed tells)
     BRAKE_HOLD = 2.5  # s of that slowing down before a unit says so
-    BRAKE_MIN_SPEED = 25.0  # mph the suspect was doing when he started
+    BRAKE_MIN_SPEED = 11.0  # m/s (the state line's speed is metres per second) the suspect was doing when he started
 
     def _brake_step(self, speed, dmg_before, dmg_now, t, chasers):
         """Brakes pressed = speed falling fast; held for BRAKE_HOLD seconds (a crash, which drops the speed with damage, is not it)."""

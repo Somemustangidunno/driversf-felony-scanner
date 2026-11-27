@@ -56,7 +56,7 @@ Urgent talk is old news in seconds; what is not urgent can wait.
 | Cross takes over | once per pursuit |
 | suspect stunt | 12 s |
 | part gone / part loose | 5 s between two part lines; hanging parts wait 20-60 s |
-| suspect on the brakes | 45 s (slowing >= 6 mph/s for 2.5 s) |
+| suspect on the brakes | 45 s (slowing >= 3.5 m/s per s for 2.5 s, from 11 m/s up) |
 | roadblock requested | 40 s |
 | bullhorn "close" | 25 s |
 | losing the suspect | said only after 3 s lost |
