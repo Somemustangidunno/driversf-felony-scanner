@@ -1619,6 +1619,7 @@ class Director:
         if not braking:
             self.brake_since = None
             return
+        say_log(f"brake check: {prev[1]:.1f} -> {speed:.1f} m/s over {dt:.1f} s")
         self.brake_since = getattr(self, "brake_since", None) or prev[0]
         if t - self.brake_since >= self.BRAKE_HOLD:
             self.brake_since = None
