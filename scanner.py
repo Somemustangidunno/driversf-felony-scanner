@@ -39,8 +39,10 @@ DRY = False
 P_IDLE, P_AMBIENT, P_EVENT, P_IMPORTANT, P_HIT, P_CRITICAL, P_BULLHORN, P_CROSS = 1, 2, 3, 4, 5, 6, 6.5, 7  # a unit hit cuts into the talk below it, a bullhorn warning goes before a hit, a unit down (critical) into a hit
 # How long a line stays worth saying (s): a line that has waited longer for its turn is dropped, because what it is about has passed
 # (a hit is old news in 3 s, a unit down or a level change is not). Each say() names its own; these are the ones it does not.
-LINE_AGE = {"joined": 12, "damaged": 10, "dismiss": 15, "stopped": 10, "regained": 20, "losing": 20, "losingupdate": 15}
+# Urgent talk (a wreck, a hit, a level, a roadblock about to be hit) is old news in seconds; what is not urgent can wait its turn.
+LINE_AGE = {"joined": 25, "damaged": 20, "dismiss": 30, "stopped": 10, "regained": 20, "losing": 20, "losingupdate": 30}
 DEFAULT_AGE = 10.0
+AMBIENT_AGE = 30.0  # the random pursuit talk
 STALE_EXTRA = 8.0  # s: the later steps of a sequence are dropped when it began longer ago than its age plus this (the moment has passed)
 
 # Every action folder the scanner can ask for (tools/index_lines.py indexes these; tests/test_coverage.py checks each has a voice).
@@ -776,8 +778,8 @@ class Chatter:
             elif step.voice == "self" and self.cross_keys and step.action in CROSS_SELF_ACTIONS and random.random() < self.cross_share:
                 step.model = next(iter(self.cross_keys))  # Cross says it more often than a unit would
         with self.cv:
-            if prio >= P_EVENT:  # an event clears idle and routine talk that has not started (what was queued as an event or more waits its turn)
-                self.queue = [q for q in self.queue if q["prio"] >= P_EVENT]
+            if prio >= P_EVENT:  # an event clears the idle free-roam talk that has not started; everything else that waits keeps its turn
+                self.queue = [q for q in self.queue if q["prio"] > P_IDLE]
             if len(self.queue) >= 4:
                 lowest = min(self.queue, key=lambda q: q["prio"])
                 if lowest["prio"] >= prio:
@@ -1156,7 +1158,7 @@ class Director:
                 self.part_waits[(car, bit)] = (t + random.uniform(*self.PART_WAIT), t + self.PART_WAIT[1], part)
             elif now() - self.last_part_said >= self.PART_GAP:  # a part that falls off is said at once
                 self.last_part_said = now()
-                self.say(f"part:gone:{part}", 8, [Step("self", "enemycrashed", tags=(part, "parts", "=gone"))], prio=P_IMPORTANT, age=8,
+                self.say(f"part:gone:{part}", 8, [Step("self", "enemycrashed", tags=(part, "parts", "=gone"))], prio=P_EVENT, age=12,
                          label=f"part gone: {part}")
 
     FOLLOWUP_WAIT = (30.0, 55.0)  # s after an approved request until a unit asks where it is (unless it has come)
@@ -1176,7 +1178,7 @@ class Director:
             return
         self.followup = None
         answer = Step("dispatch", "backupontheway") if kind == "units" else Step("dispatch", "dispatchacknowledgerequest")
-        self.say("followup", 40, [Step("self", "requestbackup", tags=(f"=status_{kind}",)), answer], prio=P_AMBIENT, age=15,
+        self.say("followup", 40, [Step("self", "requestbackup", tags=(f"=status_{kind}",)), answer], prio=P_AMBIENT, age=30,
                  label=f"follow-up on the {kind} request")
 
     def _part_tick(self, t: float) -> None:
@@ -1192,7 +1194,7 @@ class Director:
             if t >= earliest and (quiet or t >= latest) and t - self.last_part_said >= self.PART_GAP:
                 del self.part_waits[key]
                 self.last_part_said = t
-                self.say(f"part:loose:{part}", 8, [Step("self", "enemycrashed", tags=(part, "parts", "=loose"))], prio=P_AMBIENT, age=10,
+                self.say(f"part:loose:{part}", 8, [Step("self", "enemycrashed", tags=(part, "parts", "=loose"))], prio=P_AMBIENT, age=30,
                          label=f"part loose: {part}")
                 return
 
@@ -1390,7 +1392,7 @@ class Director:
             return
         kind = d.get("kind")
         if kind in ("jump", "roll", "spin"):
-            self.say("stunt" + kind, 12, [Step("self", "stunt" + kind)], prio=P_IMPORTANT, age=8, label="suspect stunt: " + kind)
+            self.say("stunt" + kind, 12, [Step("self", "stunt" + kind)], prio=P_EVENT, age=10, label="suspect stunt: " + kind)
 
     def forget(self, key) -> None:
         """A car that is down or dismissed does not speak any more (the voice it had is kept for the line it is saying)."""
@@ -1411,12 +1413,12 @@ class Director:
             return  # before the chase only the warning cop speaks; while he is being looked for nobody has eyes on him
         if self.backup_coming is not None and self.joins > self.backup_coming:
             self.backup_coming = None
-            self.say("joined", 9, [Step("dispatch", "backuponscene")], label="the backup is on scene")
+            self.say("joined", 9, [Step("dispatch", "backuponscene")], prio=P_AMBIENT, label="the backup is on scene")
             return
         if random.random() < 0.6:
-            self.say("joined", 9, [Step("self", "responding", model=model)], label="unit responding")
+            self.say("joined", 9, [Step("self", "responding", model=model)], prio=P_AMBIENT, label="unit responding")
         else:
-            self.say("joined", 9, [Step("self", "onscene", model=model, callsign=True)], label="unit on scene")
+            self.say("joined", 9, [Step("self", "onscene", model=model, callsign=True)], prio=P_AMBIENT, label="unit on scene")
 
     def on_takedown(self, car, model):
         """A cop goes in to ram: what he says is what he is about to do, so it is worth saying only at once."""
@@ -1431,7 +1433,7 @@ class Director:
         if self.begun:
             answer = "damaged" if self.chatter.lib.has(self.chatter.unit_voice(self.chatter.resolve(model)), "damaged") else "acknowledgegeneral"  # (a "copy", "10-4")
             asker = "air" if self.heli is not None and self.heli["arrived"] and random.random() < 0.3 else "other"  # "you guys okay down there?"
-            self.say("damaged", 180, [Step(asker, "damagedcheckin"), Step("self", answer, model=model)], label="damaged check-in", unit=model)
+            self.say("damaged", 180, [Step(asker, "damagedcheckin"), Step("self", answer, model=model)], prio=P_AMBIENT, label="damaged check-in", unit=model)
 
     def on_cop_wrecked(self, model, car=None):
         model = car_key(model, car)
@@ -1451,7 +1453,7 @@ class Director:
 
     def on_dismissed(self, model, car=None):
         model = car_key(model, car)
-        self.say("dismiss", 25, [Step("self", "requestdisengage", model=model)], label="unit dropping back")
+        self.say("dismiss", 25, [Step("self", "requestdisengage", model=model)], prio=P_AMBIENT, label="unit dropping back")
         self.forget(model)
 
     # -- collisions
@@ -1495,11 +1497,11 @@ class Director:
         elif self.searching:
             pass  # the cops have lost him: nobody sees him hit traffic, a roadblock or the world
         elif with_ == "traffic" and self.begun and resp == "player":
-            self.say("hittraffic", 10, [Step("self", "hittraffic")], age=5, label="suspect hit traffic")
+            self.say("hittraffic", 10, [Step("self", "hittraffic")], prio=P_AMBIENT, age=10, label="suspect hit traffic")
         elif with_ == "roadblock" and self.begun:
             self._roadblock_result(True)
         elif with_ == "world" and self.begun and force >= 20000:
-            self.say("crash", 15, [Step("self", "enemycrashed", tags=("crash",))], age=5, label="suspect crashed")
+            self.say("crash", 15, [Step("self", "enemycrashed", tags=("crash",))], prio=P_AMBIENT, age=10, label="suspect crashed")
 
     # -- roadblocks
     def on_roadblock_try(self):
@@ -1569,9 +1571,9 @@ class Director:
         self.rb_resolved = True
         who = random.choice(["self", "dispatch"])
         if hit:
-            self.say("rbresult", 10, [Step(who, "roadblockhit")], prio=P_IMPORTANT, age=5, label="roadblock hit")
+            self.say("rbresult", 10, [Step(who, "roadblockhit")], prio=P_IMPORTANT, age=8, label="roadblock hit")
         else:
-            self.say("rbresult", 10, [Step(who, "roadblockmissed")], prio=P_IMPORTANT, age=5, label="roadblock missed")
+            self.say("rbresult", 10, [Step(who, "roadblockmissed")], prio=P_IMPORTANT, age=8, label="roadblock missed")
 
     def on_roadblock_gone(self):
         self.rb_waiting = False
@@ -1596,7 +1598,7 @@ class Director:
         else:
             tags = (crossed[-1],)
             label = "suspect's damage reported"
-        self.say("damage", 8, [Step("self", "enemycrashed", tags=tags)], prio=P_EVENT, age=6, label=label)
+        self.say("damage", 8, [Step("self", "enemycrashed", tags=tags)], prio=P_AMBIENT, age=15, label=label)
 
     # -- state of the pursuit
     def on_state(self, d: dict):
@@ -1957,7 +1959,7 @@ class Director:
                 else:
                     self.backup_coming = self.joins
                     self._expect("units")
-                self.say("backupreply", 10, steps, prio=P_AMBIENT, age=8, label="backup " + ("approved" if reply == "backupontheway" else "denied"))
+                self.say("backupreply", 10, steps, prio=P_AMBIENT, age=20, label="backup " + ("approved" if reply == "backupontheway" else "denied"))
         if self.intro_at and t >= self.intro_at:
             self.intro_at = 0.0
             if self.in_pursuit and (self.music.pending or self.music.state) == "idle":
@@ -1980,7 +1982,7 @@ class Director:
             self.chatter.enqueue([Step("dispatch", "dispatchjammerend")], P_BULLHORN, 20, "comms back")
         if (self.in_pursuit and self.searching or self.repair_pending and not self.in_pursuit) and t >= self.next_losing_update:
             self.next_losing_update = t + random.uniform(20, 35)
-            self.say("losingupdate", 15, [Step("dispatch", "losingupdate")], label="losing update")
+            self.say("losingupdate", 15, [Step("dispatch", "losingupdate")], prio=P_AMBIENT, label="losing update")
         if self.in_pursuit and self.begun and not self.searching and t >= self.next_ambient \
                 and not self.chatter.queue and not self.chatter.busy:
             lo, hi = self.cfg["pursuit_chatter_seconds"]
@@ -2040,7 +2042,7 @@ class Director:
             else:
                 self._insist("backup", steps)
             label = "backup requested, " + ("approved" if room else "denied")
-        self.say(key, cool * self.cfg["ambient_cooldown_scale"], steps, prio=P_AMBIENT, label=label)
+        self.say(key, cool * self.cfg["ambient_cooldown_scale"], steps, prio=P_AMBIENT, age=AMBIENT_AGE, label=label)
 
     def _idle(self) -> None:
         r = random.random()

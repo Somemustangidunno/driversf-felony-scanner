@@ -12,9 +12,9 @@ for its turn before it is dropped ("not worth saying any more").
 | 6.5 | `P_BULLHORN` | a cop's bullhorn ("close to the suspect", "suspect stopped", "busted in a few seconds", bullhorn variants), comms back (dispatch: comms are rerouted) |
 | 6 | `P_CRITICAL` | unit down, multiple units down, state units (felony 3 by speed), federal takeover (felony 5 level), suspect in custody, suspect lost, busted/escaped lines |
 | 5 | `P_HIT` | cop rammed by the suspect (with its hit zone), suspect hit by a cop |
-| 4 | `P_IMPORTANT` | pursuit start, level reports (felony 2, 3, 4, 6), suspect stunt (jump, roll, spin), part gone (fell off), roadblock requested (approved or denied), roadblock ahead / hit / missed, suspect found again, losing the suspect, rhino hit, helicopter (air support approved, on station, going down, midair collision), other bullhorn lines without a known cop |
-| 3 | `P_EVENT` | traffic stop, unit responding / on scene, backup on scene, takedown, damaged check-in, unit dropping back, suspect hit traffic, suspect crashed, suspect's damage reported, driver pulling over, suspect evaded the bust, losing update |
-| 2 | `P_AMBIENT` | the random pursuit talk (on scene, sitrep, close, pass, helicopter talk, drop-back request ...), follow-ups on requests, part loose (hanging), air support denied, helicopter low on fuel / disengaging, backup reply |
+| 4 | `P_IMPORTANT` | pursuit start, level reports (felony 2, 3, 4, 6), roadblock requested (approved or denied), roadblock ahead / hit / missed, suspect found again, losing the suspect, rhino hit, helicopter (air support approved, on station, going down, midair collision), other bullhorn lines without a known cop |
+| 3 | `P_EVENT` | suspect stunt (jump, roll, spin), part gone (fell off), takedown, traffic stop, driver pulling over, suspect evaded the bust |
+| 2 | `P_AMBIENT` | what can be said later: unit responding / on scene, backup on scene, damaged check-in, unit dropping back, suspect hit traffic, suspect crashed, suspect's damage reported, losing update, the random pursuit talk (sitrep, close, pass, helicopter talk ...), follow-ups on requests, part loose (hanging), air support denied, helicopter low on fuel / disengaging, backup reply |
 | 1 | `P_IDLE` | free-roam talk |
 
 ## What cuts what
@@ -26,27 +26,39 @@ for its turn before it is dropped ("not worth saying any more").
 - **A unit that is wrecked stops at once, whatever it was saying** (a bullhorn too): its queued lines are dropped and the wreck line plays.
   A wrecked unit's bullhorn is the one thing a wreck cuts out of order; any other bullhorn (6.5) is said before a wreck (6) and a wreck waits for it.
 - A cutscene holds all talk except critical lines (level 6).
-- A line of level 3 or higher clears the queued idle and routine (levels 1 and 2) talk that has not started; the queue holds 4 lines at most (the
-  lowest is dropped for a higher one).
+- A line of level 3 or higher clears only the queued idle free-roam talk (level 1); the routine talk (level 2) keeps its turn and is said later, unless it
+  outlives its age. The queue holds 4 lines at most (the lowest is dropped for a higher one).
 - Lines are taken highest level first, oldest first at the same level.
 - A static or emergency tone always plays to its end before the unit speaks (the unit speaks the moment it is over). "Several units down" and
   "dispbreakaway" always come with the emergency tone.
 - Comms jammed: every unit plays static only until dispatch's comms back line has played (dispatch itself still speaks).
 
-## Cooldowns and ages that matter
+## Ages (how long a line may wait for its turn)
 
-| Line | Cooldown | Age |
-| --- | --- | --- |
-| cop rammed by the suspect (per unit) | 60 s per unit; 10 s between any two | 3 s |
-| suspect hit by a cop (`rammedenemy`) | 20 s global, 10 s between any two hit lines | 3 s |
-| unit down | 60 s per unit; 1.2 s between two | 25 s |
-| damaged check-in | 180 s | 10 s |
-| Cross takes over | once per pursuit | 15 s |
-| suspect stunt | 12 s | 8 s |
-| part gone / part loose | 5 s between two part lines; hanging parts wait 20-60 s | 8 s / 10 s |
-| roadblock requested | 40 s | 10 s |
-| bullhorn "close" | 25 s | 4 s |
-| losing the suspect | 3 s search flap; said only after 3 s lost | 20 s |
-| comms back | once per jam | 20 s |
+Urgent talk is old news in seconds; what is not urgent can wait.
 
-A line that waited longer than its age is not said at all (hits and the bullhorn are old news after 3-4 s).
+| Age | Lines |
+| --- | --- |
+| 3-4 s | hits (cop rammed by the suspect, suspect hit by a cop), takedown, bullhorn "close" |
+| 6-8 s | roadblock ahead, roadblock hit / missed (8), suspect evaded the bust |
+| 10-12 s | suspect stunt (10), part gone (12), suspect stopped, hit traffic, crashed |
+| 15-20 s | level reports, takeovers, arrests, lost, wrecks (25), pursuit start, comms back, damaged check-in (20), backup reply (20), found again / losing (20), suspect's damage reported (15) |
+| 25-30 s | unit responding / on scene (25), unit dropping back (30), losing update (30), follow-ups (30), part loose (30), the random pursuit talk (30) |
+
+## Cooldowns that matter
+
+| Line | Cooldown |
+| --- | --- |
+| cop rammed by the suspect | 60 s per unit; 10 s between any two |
+| suspect hit by a cop (`rammedenemy`) | 20 s global; 10 s between any two hit lines |
+| unit down | 60 s per unit; 1.2 s between two |
+| damaged check-in | 180 s |
+| Cross takes over | once per pursuit |
+| suspect stunt | 12 s |
+| part gone / part loose | 5 s between two part lines; hanging parts wait 20-60 s |
+| roadblock requested | 40 s |
+| bullhorn "close" | 25 s |
+| losing the suspect | said only after 3 s lost |
+| comms back | once per jam |
+
+A line that waited longer than its age is not said at all.
