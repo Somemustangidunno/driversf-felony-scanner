@@ -411,6 +411,7 @@ class Music:
         return snd
 
     SILENCE = 250  # a sample this small (of 32768) is silence
+    TRIM_MAX = 88200  # frames (2 s): the most silence cut at either end (transition2 has 0.7 s of it behind: a pause before the next song)
     PAD = 16  # frames of the silence that stay
 
     def _trimmed(self, snd):
@@ -428,8 +429,8 @@ class Music:
         def loud(frame: int) -> bool:
             return any(abs(samples[frame * channels + c]) > self.SILENCE for c in range(channels))
 
-        first = next((f for f in range(min(frames, 6000)) if loud(f)), 0)
-        last = next((frames - f for f in range(1, min(frames, 6000)) if loud(frames - f)), frames)
+        first = next((f for f in range(min(frames, self.TRIM_MAX)) if loud(f)), 0)
+        last = next((frames - f for f in range(1, min(frames, self.TRIM_MAX)) if loud(frames - f)), frames)
         first, last = max(0, first - self.PAD), min(frames, last + self.PAD)
         if last <= first or (first == 0 and last == frames):
             return snd
@@ -582,6 +583,12 @@ class Step:
         self.under = under  # urgent: no keying chirp, the `pre` clip plays under the line instead of before it
 
 
+ALERT_ACTIONS = frozenset({"dispbreakaway", "multipleunitsdown"})  # dispatch's "he is getting away" and a unit's "several units down": the emergency tone first
+# What Cross says in place of a generic unit line (the lines he has recordings of that fit a unit that is in the chase)
+CROSS_SELF_ACTIONS = frozenset({"aggressive", "requestbackup", "losing", "sitrep", "enemycrashed", "bustevaded", "stuntspin", "passive",
+                                "closetoenemy", "roadblockmissed", "roadblockhit", "roadblockdeployed", "acknowledgegeneral"})
+
+
 # Actions a unit voice is judged by when voices are given out: the profiles that have most of them are the ones used first.
 CORE = (
     "trafficstopspeeding trafficstoprammed closetoenemy damaged damagedcheckin passive rammedenemy pursuitstartranaway "
@@ -619,7 +626,8 @@ class Chatter:
         self.cross_models: set[str] = set()  # the model of Cross's car while he is in (or about to join) the chase: it speaks with his voice
         self.cross_keys: set[str] = set()  # Cross's car, once the game has told which it is
         self.air_on = False  # the helicopter is on station: it speaks for part of the unit lines
-        self.air_share = 0.22  # the share of a generic unit line it says while it is there
+        self.air_share = 0.32  # the share of a generic unit line it says while it is there
+        self.cross_share = 0.3  # the same for Cross (a fair share of five units is 0.2): more than the others, not all
         self.jam_open = False  # ...and stay jammed past that until dispatch's "comms back" line has played (or JAM_GRACE passes)
         self.busy = False  # a sequence is being played (or its gap is running)
         self.current: dict | None = None
@@ -742,9 +750,11 @@ class Chatter:
             elif step.voice == "self" and self.air_on and step.action in AIR_SELF_ACTIONS and self.lib.has("air", step.action) \
                     and random.random() < self.air_share:
                 step.model = AIR_KEY  # the helicopter says it, like any unit would
+            elif step.voice == "self" and self.cross_keys and step.action in CROSS_SELF_ACTIONS and random.random() < self.cross_share:
+                step.model = next(iter(self.cross_keys))  # Cross says it more often than a unit would
         with self.cv:
-            if prio >= P_EVENT:  # important lines clear idle and routine talk that has not started
-                self.queue = [q for q in self.queue if q["prio"] >= prio]
+            if prio >= P_EVENT:  # an event clears idle and routine talk that has not started (what was queued as an event or more waits its turn)
+                self.queue = [q for q in self.queue if q["prio"] >= P_EVENT]
             if len(self.queue) >= 4:
                 lowest = min(self.queue, key=lambda q: q["prio"])
                 if lowest["prio"] >= prio:
@@ -817,10 +827,11 @@ class Chatter:
         chirp = None if step.under else self.lib.pick("misc", "chirpgeneric")
         if chirp:
             clips.append(chirp)
-        if step.pre:
-            pre = self.lib.pick("misc", step.pre)
+        pre_name = "emergency" if step.action in ALERT_ACTIONS else step.pre  # these lines always come with the emergency tone
+        if pre_name:
+            pre = self.lib.pick("misc", pre_name)
             if pre:
-                clips.append(("under", pre) if step.under else pre)
+                clips.append(("under", pre) if step.under and pre_name == step.pre else pre)
         head, tail = AROUND.get(step.action, ((), ()))
         if step.callsign:
             head = ("identify", *head)
@@ -1381,7 +1392,7 @@ class Director:
         self.chatter.cancel_unit(model)  # what it was going to say about being hit is out of date
         if self._burst_ok("wreck"):
             if len([w for w in self.wrecks if t - w < 25]) >= 2:
-                steps = [Step("self", "multipleunitsdown", "static", model=model, under=True), Step("dispatch", "dispatchmultipleunitsdownacknowledge")]
+                steps = [Step("self", "multipleunitsdown", "emergency", model=model), Step("dispatch", "dispatchmultipleunitsdownacknowledge")]
                 self.say("wreck", 60, steps, prio=P_CRITICAL, age=25, label="multiple units down", interrupt=True, unit=model)
             else:
                 self.say("wreck", 60, [Step("self", "wreck", "static", model=model, under=True)], prio=P_CRITICAL, age=25, label="unit down",
@@ -1871,7 +1882,7 @@ class Director:
                 self.want_music("cooldown_low")
         if self.in_pursuit and self.begun and not self.jam_end_said and t >= self.chatter.jam_until:
             self.jam_end_said = True
-            self.chatter.enqueue([Step("dispatch", "dispatchjammerend")], P_IMPORTANT, 8, "comms back")
+            self.chatter.enqueue([Step("dispatch", "dispatchjammerend")], P_IMPORTANT, 20, "comms back")
         if (self.in_pursuit and self.searching or self.repair_pending and not self.in_pursuit) and t >= self.next_losing_update:
             self.next_losing_update = t + random.uniform(20, 35)
             self.say("losingupdate", 15, [Step("dispatch", "losingupdate")], label="losing update")
