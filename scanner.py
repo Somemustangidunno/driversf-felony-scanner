@@ -290,6 +290,22 @@ class Audio:
             self.fx = pygame.mixer.Channel(3)  # radio static under a line (music uses 1 and 2)
         self.chatter_busy = False
 
+    def warm(self, paths) -> None:
+        """Read the clips of a transmission into the system's file cache while the first one is being said (on a hard disk a first
+        read takes 15 to 50 ms a file, which would be a pause before each clip): the clips are then loaded from memory."""
+        paths = [p for p in paths if isinstance(p, Path)]
+        if DRY or not paths:
+            return
+
+        def read():
+            for p in paths:
+                try:
+                    p.read_bytes()
+                except OSError:
+                    pass
+
+        threading.Thread(target=read, daemon=True).start()
+
     def play_fx(self, path: Path) -> None:
         """Start a clip on the effects channel and go on (the static that plays under a line)."""
         say_log("   >> (under)", "/".join(path.parts[-3:]))
@@ -396,6 +412,13 @@ class Music:
 
     def go(self, state: str) -> None:
         with self.lock:
+            current = self.pending or self.state
+            # what already plays is not started again (a new song of the same state, the pursuit song dropped for another), and the
+            # pursuit song follows an intro or a transition by itself
+            if state == current and (state in self.LOOPING or state == "transition"):
+                return
+            if state == "heat" and current in ("intro", "transition"):
+                return
             self.pending = state
 
     # -- songs in memory
@@ -884,6 +907,7 @@ class Chatter:
                 if n and best["prio"] < P_CRITICAL and now() - best["born"] > best["max_age"] + STALE_EXTRA:
                     break  # the rest of it would be said long after what it is about
                 clips, voice = self._clips(step, spoken)
+                self.audio.warm([c[1] if isinstance(c, tuple) else c for c in clips])
                 if voice and step.voice in ("self", "other", "cross", "fed") and voice != "dispatch":
                     spoken.add(voice)
                 if not clips:
@@ -986,6 +1010,7 @@ class Director:
         self.rb_gap = ""  # where the roadblock has its opening: left | middle ("" when not known)
         self.rb_outcome: bool | None = None  # what the game did when it last tried to build a roadblock (True: built)
         self.joins = 0  # units that joined the pursuit
+        self.cooldown_music_at = 0.0  # when the cooldown song is due (he has been lost long enough)
         self.followup: tuple | None = None  # (what was asked for, when a unit asks after it, the joins then): units or a roadblock that was approved
         self.backup_coming: int | None = None  # the joins when backup was approved: the next unit to join is that backup
         self.backup_asked: tuple[float, int] | None = None  # (when a unit asked for backup, the joins then)
@@ -1483,6 +1508,13 @@ class Director:
         dispatch approves or denies it by what the game is about to do."""
         self._roadblock_exchange(word == "approved")
 
+    def _insist(self, tag: str, steps: list) -> None:
+        """After a refusal the unit that asked insists ("I need that roadblock started ASAP"): now and then; Cross always."""
+        if self.cross_here:
+            steps.append(Step("cross", "denybackupacknowledge", tags=("=" + tag,)))
+        elif random.random() < 0.5:
+            steps.append(Step("self", "denybackupacknowledge", tags=("=" + tag,)))
+
     def _roadblock_exchange(self, outcome: bool) -> None:
         if not (self.in_pursuit and self.begun) or self.searching or self.heat < 3:
             return
@@ -1493,7 +1525,7 @@ class Director:
         asking = Step("self", "requestbackup", tags=("=roadblock",)) if random.random() < 0.4 else Step("self", "roadblockdeployed", tags=("=request",))
         steps = [asking, Step("dispatch", answer)]
         if not outcome:  # Cross, when he is in the chase, answers the refusal himself
-            steps.append(Step("cross" if self.cross_here else "self", "denybackupacknowledge", tags=("=roadblock",)))  # (not "denyrequest": that is a unit refusing something, a second no)
+            self._insist("roadblock", steps)
         self.chatter.enqueue(steps, P_IMPORTANT, 10, "roadblock requested, " + ("approved" if outcome else "denied"))
         if outcome:
             self._expect("roadblock")
@@ -1626,16 +1658,19 @@ class Director:
         self.say("losing", self.SEARCH_GAP, [Step("self", "losing", tags=self._air_tags()), Step("dispatch", "dispbreakaway", "emergency")], prio=P_IMPORTANT,
                  label="losing the suspect")
         self.next_losing_update = now() + random.uniform(18, 30)
-        self.want_music("cooldown_high")
+        self.cooldown_music_at = now() + self.COOLDOWN_MUSIC_DELAY  # (the search flaps on and off: the song changes only when it lasts)
 
     def _air_tags(self) -> tuple:
         """With the helicopter up, half of the "I have lost him" lines may be the ones that ask it ("fast air, you still got your eye on him?")."""
         return ("air",) if self.heli is not None and self.heli["arrived"] and random.random() < 0.5 else ()
 
+    COOLDOWN_MUSIC_DELAY = 4.0  # s he has to be lost before the cooldown song comes
+
     def on_escaping_stopped(self):
         if not self.searching:
             return
         self.searching = False
+        self.cooldown_music_at = 0.0
         if self.in_pursuit:
             # dispatch's search talk (the perimeter, the updates) is out of date: it stops, and the unit says he found him
             self.chatter.cancel_labels(self.SEARCH_TALK)
@@ -1897,7 +1932,7 @@ class Director:
                 reply = "backupontheway" if self.joins > joins else "denybackup"
                 steps = [Step("dispatch", reply)]
                 if reply == "denybackup":
-                    steps.append(Step("cross" if self.cross_here else "self", "denybackupacknowledge", tags=("=backup",)))
+                    self._insist("backup", steps)
                 else:
                     self.backup_coming = self.joins
                     self._expect("units")
@@ -1910,6 +1945,10 @@ class Director:
             self._heli_tick(t)
         self._part_tick(t)
         self._followup_tick(t)
+        if self.cooldown_music_at and t >= self.cooldown_music_at:
+            self.cooldown_music_at = 0.0
+            if self.in_pursuit and self.searching:
+                self.want_music("cooldown_high")
         if self.resume_cooldown_at and t >= self.resume_cooldown_at:
             self.resume_cooldown_at = 0.0
             if self.repair_pending and not self.in_pursuit and not self.in_garage:
@@ -1977,7 +2016,7 @@ class Director:
                 self.backup_coming = self.joins
                 self._expect("units")
             else:
-                steps.append(Step("cross" if self.cross_here else "self", "denybackupacknowledge", tags=("=backup",)))
+                self._insist("backup", steps)
             label = "backup requested, " + ("approved" if room else "denied")
         self.say(key, cool * self.cfg["ambient_cooldown_scale"], steps, prio=P_AMBIENT, label=label)
 
