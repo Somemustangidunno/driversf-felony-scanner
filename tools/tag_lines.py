@@ -64,8 +64,6 @@ RULES = {
         "roadblock": r"\bblock\b|road ?block|low block|1073",
         "backup": (r"cover|units?|backup|reinforce", r"block|1073"),
     },
-    "stuntspin": {"brake": r"brak"},  # a spin stunt line about the brakes: the spin talk stays what it was, and it is a braking line as well
-    "busting": {"brake": r"brak"},  # the suspect on the brakes (the other busting lines are "hold on / wait")
     "roadblockhit": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
     "roadblockmissed": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
 }
@@ -77,6 +75,23 @@ RULES = {
 FILE_RULES = {
     # the helicopter's busting folder: temp to temp_part6 are brake lines (the first two transcripts are garbled; the "(2)" files are not)
     ("air", "busting"): {"brake": r"^temp(_part[2-6])?\.mp3$"},
+    # the lines about the suspect on the brakes (reviewed by hand): the busting folders hold them among the "hold on / wait" lines, and
+    # the copspeech numbers of the spin-stunt lines run in sixes (11111-11116: air, 11117-11122: cop7 ...). A spin line about the brakes stays a spin line too.
+    ("cop1", "busting"): {"brake": r"^temp(_part(2|5|6))?\.mp3$"},
+    ("cop2", "busting"): {"brake": r"^temp(_part(2|3|4|5))?\.mp3$"},
+    ("cop3", "busting"): {"brake": r"^temp(_part(2|4|5|6))?\.mp3$"},
+    ("cop4", "busting"): {"brake": r"^temp(_part(2|3|4|5|7))?\.mp3$"},
+    ("cop5", "busting"): {"brake": r"^temp(_part(2|3|4|5|6))?\.mp3$"},
+    ("cop6", "busting"): {"brake": r"^temp(_part(2|3|4|5|6))?\.mp3$"},
+    ("fed2", "busting"): {"brake": r"^temp(_part(2))?\.mp3$"},
+    ("air", "stuntspin"): {"brake": r"^copspeech\.big(11111|11112|11113|11114|11115|11116)\.mp3$"},
+    ("cop7", "stuntspin"): {"brake": r"^copspeech\.big(11117|11118|11119|11120|11121|11122)\.mp3$"},
+    ("cop8", "stuntspin"): {"brake": r"^copspeech\.big(11123|11124|11125|11126|11127|11128)\.mp3$"},
+    ("cop9", "stuntspin"): {"brake": r"^copspeech\.big(11129|11130|11131|11132|11133|11134)\.mp3$"},
+    ("cop10", "stuntspin"): {"brake": r"^copspeech\.big(11135|11136|11137|11138|11139|11140)\.mp3$"},
+    ("cop11", "stuntspin"): {"brake": r"^copspeech\.big(11141|11142|11143|11144|11145|11146)\.mp3$"},
+    ("cop12", "stuntspin"): {"brake": r"^copspeech\.big(11147|11148|11149|11150|11151|11152)\.mp3$"},
+    ("cross", "stuntspin"): {"brake": r"^copspeech\.big(11153|11154|11155|11156|11157|11158|11159|11160|11161)\.mp3$"},
     ("dispatch", "heat3"): {"inbound": r"^temp", "level": r"^copspeech\.big60\d\d", "control": r"^copspeech\.big53\d\d"},
     ("dispatch", "heat5"): {"inbound": r"^temp", "level": r"^copspeech\.big60\d\d", "control": r"^copspeech\.big53\d\d"},
     # the helicopter's collision folder holds minor bumps (it carries on) and serious ones (it may have to put down): only the minor ones are asked for
