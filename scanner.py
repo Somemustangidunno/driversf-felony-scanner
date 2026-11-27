@@ -1253,7 +1253,7 @@ class Director:
         tier = "pursuitstartacknowledgehigh" if self.heat >= 4 else "pursuitstartacknowledgemed" if self.heat >= 2 else "pursuitstartacknowledge"
         steps.append(Step("dispatch", tier if self.chatter.lib.has("dispatch", tier) else "pursuitstartacknowledge"))
         self.say("start", 5, steps, prio=P_IMPORTANT, age=15, label="pursuit start")
-        if self.feds_here:
+        if self.feds_here and self.heat >= 4:
             self._takeover()
         return True
 
@@ -1318,7 +1318,7 @@ class Director:
     def _heat_chain(self, n: int) -> None:
         """A level change: the commander's or dispatch's report (dispatch brings the state units in at 2 to 4). Level 5 is the
         federal takeover (if it has not been announced yet), level 3 after a fast car's rule the state units' arrival."""
-        if n == 5 and not self.takeover_said:
+        if (n == 5 or (n >= 4 and self.feds_here)) and not self.takeover_said:
             self._takeover()
             return
         if n == 3 and self.state_rule:
@@ -1383,7 +1383,7 @@ class Director:
             self.chatter.kinds[d["model"]] = d["kind"]
             if d["kind"] in ("interceptor", "swat"):
                 self.feds_here = True
-                if self.begun:
+                if self.begun and self.heat >= 4:  # (the feds take over when the level says so: against a fast car they are in the chase from level 1)
                     self._takeover()
 
     def on_stunt(self, d: dict):
