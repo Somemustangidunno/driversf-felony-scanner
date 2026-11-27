@@ -1497,7 +1497,7 @@ class Director:
         elif self.searching:
             pass  # the cops have lost him: nobody sees him hit traffic, a roadblock or the world
         elif with_ == "traffic" and self.begun and resp == "player":
-            self.say("hittraffic", 10, [Step("self", "hittraffic")], prio=P_AMBIENT, age=10, label="suspect hit traffic")
+            self.say("hittraffic", 10, [Step("self", "hittraffic")], prio=P_EVENT, age=6, label="suspect hit traffic")
         elif with_ == "roadblock" and self.begun:
             self._roadblock_result(True)
         elif with_ == "world" and self.begun and force >= 20000:

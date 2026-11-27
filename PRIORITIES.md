@@ -13,8 +13,8 @@ for its turn before it is dropped ("not worth saying any more").
 | 6 | `P_CRITICAL` | unit down, multiple units down, state units (felony 3 by speed), federal takeover (felony 5 level), suspect in custody, suspect lost, busted/escaped lines |
 | 5 | `P_HIT` | cop rammed by the suspect (with its hit zone), suspect hit by a cop |
 | 4 | `P_IMPORTANT` | pursuit start, level reports (felony 2, 3, 4, 6), roadblock requested (approved or denied), roadblock ahead / hit / missed, suspect found again, losing the suspect, rhino hit, helicopter (air support approved, on station, going down, midair collision), other bullhorn lines without a known cop |
-| 3 | `P_EVENT` | suspect stunt (jump, roll, spin), part gone (fell off), takedown, traffic stop, driver pulling over, suspect evaded the bust |
-| 2 | `P_AMBIENT` | what can be said later: unit responding / on scene, backup on scene, damaged check-in, unit dropping back, suspect hit traffic, suspect crashed, suspect's damage reported, losing update, the random pursuit talk (sitrep, close, pass, helicopter talk ...), follow-ups on requests, part loose (hanging), air support denied, helicopter low on fuel / disengaging, backup reply |
+| 3 | `P_EVENT` | suspect stunt (jump, roll, spin), part gone (fell off), takedown, suspect hit traffic, traffic stop, driver pulling over, suspect evaded the bust |
+| 2 | `P_AMBIENT` | what can be said later: unit responding / on scene, backup on scene, damaged check-in, unit dropping back, suspect crashed, suspect's damage reported, losing update, the random pursuit talk (sitrep, close, pass, helicopter talk ...), follow-ups on requests, part loose (hanging), air support denied, helicopter low on fuel / disengaging, backup reply |
 | 1 | `P_IDLE` | free-roam talk |
 
 ## What cuts what
@@ -40,8 +40,8 @@ Urgent talk is old news in seconds; what is not urgent can wait.
 | Age | Lines |
 | --- | --- |
 | 3-4 s | hits (cop rammed by the suspect, suspect hit by a cop), takedown, bullhorn "close" |
-| 6-8 s | roadblock ahead, roadblock hit / missed (8), suspect evaded the bust |
-| 10-12 s | suspect stunt (10), part gone (12), suspect stopped, hit traffic, crashed |
+| 6-8 s | roadblock ahead, roadblock hit / missed (8), suspect hit traffic (6), suspect evaded the bust |
+| 10-12 s | suspect stunt (10), part gone (12), suspect stopped, crashed |
 | 15-20 s | level reports, takeovers, arrests, lost, wrecks (25), pursuit start, comms back, damaged check-in (20), backup reply (20), found again / losing (20), suspect's damage reported (15) |
 | 25-30 s | unit responding / on scene (25), unit dropping back (30), losing update (30), follow-ups (30), part loose (30), the random pursuit talk (30) |
 
