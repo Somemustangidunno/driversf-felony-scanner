@@ -1446,6 +1446,8 @@ class Director:
             if len([w for w in self.wrecks if t - w < 25]) >= 2:
                 steps = [Step("self", "multipleunitsdown", "emergency", model=model), Step("dispatch", "dispatchmultipleunitsdownacknowledge")]
                 self.say("wreck", 60, steps, prio=P_CRITICAL, age=25, label="multiple units down", interrupt=True, unit=model)
+                self.wrecks.clear()  # those units are counted; the next takedown starts a new count
+
             else:
                 self.say("wreck", 60, [Step("self", "wreck", "static", model=model, under=True)], prio=P_CRITICAL, age=25, label="unit down",
                          interrupt=True, unit=model)
