@@ -674,14 +674,13 @@ class Chatter:
             return "air"
         if model in self.cross_keys or (not self.cross_keys and car_model(model) in self.cross_models):  # Cross himself, at any level (the federal voices from level 5 are not his)
             return "cross"
-        # from felony level 5 only the federal voices talk; an interceptor or SWAT truck is always federal, the Corvette and the
-        # patrol cars keep the patrol voices
-        if self.feds and (self.heat >= 5 or self.kinds.get(car_model(model) or "") in ("interceptor", "swat")):
+        # a federal car (from felony level 5 every car, and an interceptor, SWAT truck or Corvette at any level) has any of the usual
+        # voices, the two federal ones (fed1, fed2) FED_VOICE_SHARE of the time; the patrol cars keep the patrol voices
+        if self.feds and (self.heat >= 5 or self.kinds.get(car_model(model) or "") in ("interceptor", "swat", "corvette")):
             if model is None:
-                return random.choice(self.feds)
+                return self.fed_voice()
             if model not in self.fed_units:
-                free = [f for f in self.feds if f not in self.fed_units.values()] or self.feds
-                self.fed_units[model] = random.choice(free)
+                self.fed_units[model] = self.fed_voice(taken=set(self.fed_units.values()))
             return self.fed_units[model]
         if model is None:
             return random.choice(self.wide) if self.wide else "dispatch"
@@ -691,6 +690,16 @@ class Chatter:
             self.units[model] = random.choice(free)
         return self.units[model]
 
+    FED_VOICE_SHARE = 0.65  # the chance a federal car's voice is fed1 or fed2, not one of the usual patrol voices
+
+    def fed_voice(self, ok: list[str] | None = None, taken: set[str] = frozenset()) -> str:
+        """A voice for a federal car: fed1 or fed2 with a flat FED_VOICE_SHARE, else a patrol voice (the widest-coverage ones). A voice
+        nobody else has is preferred within its group; `ok` limits the choice to voices that have the lines needed."""
+        feds = [f for f in self.feds if ok is None or f in ok]
+        usual = [c for c in self.wide if ok is None or c in ok] or [c for c in self.cops if ok is None or c in ok]
+        group = feds if feds and (not usual or random.random() < self.FED_VOICE_SHARE) else usual
+        return random.choice([v for v in group if v not in taken] or group or self.feds)
+
     def ensure_voice(self, model: str | None, actions: tuple) -> None:
         """The unit's voice has every one of `actions`: else the unit gets another voice that has them (a free one first), kept for the
         pursuit. For the cop who pulls a driver over: the patrol voices 4, 5, 6, 10, 11 and 12 have no traffic stop lines."""
@@ -699,13 +708,17 @@ class Chatter:
         voice = self.unit_voice(model)
         if all(self.lib.has(voice, a) for a in actions):
             return
-        federal = voice in self.feds
-        pool = self.feds if federal else self.cops
-        ok = [c for c in pool if all(self.lib.has(c, a) for a in actions)]
+        federal = model in self.fed_units
         taken = {v for m, v in {**self.units, **self.fed_units}.items() if m != model}
+        if federal:
+            ok = [c for c in self.feds + self.cops if all(self.lib.has(c, a) for a in actions)]
+            if ok:
+                self.fed_units[model] = self.fed_voice(ok, taken)
+            return
+        ok = [c for c in self.cops if all(self.lib.has(c, a) for a in actions)]
         free = [c for c in ok if c not in taken] or ok
         if free:
-            (self.fed_units if federal else self.units)[model] = random.choice(free)
+            self.units[model] = random.choice(free)
 
     BRAKE_ACTIONS = ("busting", "stuntspin")  # the folders that hold lines about the suspect on the brakes (tagged "brake")
 
@@ -988,6 +1001,7 @@ class Director:
         self.panel_first: dict = {}
         self.panel_last: dict = {}
         self.panel_base: dict = {}  # car -> how many readings
+        self.panel_latest: dict = {}  # car -> its last panel reading (model, who, present, mode 3): what is told again once the suspect is found
         self.panel_seen: dict = {}  # car -> (the panels already said to hang, to be gone)
         self.panel_live_at = -1e9  # when the last panel state came
         self.last_part_said = -1e9
@@ -1039,6 +1053,7 @@ class Director:
         self.chatter.heat = 0
         self.chatter.kinds.clear()
         self.chatter.fed_units.clear()
+        self.panel_latest.clear()
         self.chatter.jam_until = 0.0
         self.chatter.jam_open = False
 
@@ -1157,10 +1172,14 @@ class Director:
         first = self.panel_first[(car, "pv")]
         gone = first - present
         seen = self.panel_seen.setdefault(car, (set(), set()))
+        seen[0].intersection_update(m3 - gone)  # a part that is whole again (a repair) can hang or fall off anew, and be said again
+        seen[1].intersection_update(gone)
         events = [(b, "loose") for b in sorted(m3 - gone - seen[0])] + [(b, "gone") for b in sorted(gone - seen[1])]
+        if who == "S" and self.begun and self.panel_base.get(car) and self.searching:
+            return  # out of sight: nothing is said, and nothing is marked as said: it is told when the suspect is found again
         for b, state in events:
             (seen[0] if state == "loose" else seen[1]).add(b)
-        if who != "S" or not self.begun or self.searching or not self.panel_base.get(car):
+        if who != "S" or not self.begun or not self.panel_base.get(car):
             return  # (the first reading is the baseline: a car that began damaged says nothing of the parts it already lacks)
         for bit, state in events:
             part = self.PANEL_PART.get(self.panel_roles.get(model, {}).get(bit, -1))
@@ -1175,6 +1194,14 @@ class Director:
                 self.last_part_said = now()
                 self.say(f"part:gone:{part}", 8, [Step("self", "enemycrashed", tags=(part, "parts", "=gone"))], prio=P_EVENT, age=12,
                          label=f"part gone: {part}")
+
+    def _panel_retry(self) -> None:
+        """Parts that hung or fell off while the suspect was out of sight: said now that he is seen again (a reading comes only when the
+        panels change, so the last one is looked at again)."""
+        if self.in_pursuit and self.begun and not self.searching:
+            for car, (model, who, present, m3) in self.panel_latest.items():
+                if who == "S":
+                    self._panel_events(car, model, who, present, m3)
 
     FOLLOWUP_WAIT = (30.0, 55.0)  # s after an approved request until a unit asks where it is (unless it has come)
 
@@ -1208,6 +1235,7 @@ class Director:
             if name == "pv":
                 self.panel_base[car] = self.panel_base.get(car, 0) + 1  # (the first reading of a car is only the baseline)
                 self.panel_live_at = now()
+                self.panel_latest[car] = (model, who, present, m3)
                 if self.panel_base[car] > 1:
                     self._panel_events(car, model, who, present, m3)
             state = (sorted(first - present), sorted(m2), sorted(m3))
@@ -1997,6 +2025,7 @@ class Director:
         if self.in_pursuit and self.begun:
             self._heli_tick(t)
         self._followup_tick(t)
+        self._panel_retry()
         self._losing_tick(t)
         if self.cooldown_music_at and t >= self.cooldown_music_at:
             self.cooldown_music_at = 0.0

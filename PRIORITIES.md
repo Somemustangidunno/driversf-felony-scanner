@@ -63,3 +63,7 @@ Urgent talk is old news in seconds; what is not urgent can wait.
 | comms back | once per jam |
 
 A line that waited longer than its age is not said at all.
+
+## Voices of federal cars
+
+A federal car (every car from felony level 5; an interceptor, SWAT truck or the Corvette at any level) has any of the usual voices: fed1 or fed2 with a flat 65% chance, otherwise one of the patrol voices. Parts hanging or falling off while the suspect is out of sight are said once the suspect is found again, and a repaired part can be called out again.
