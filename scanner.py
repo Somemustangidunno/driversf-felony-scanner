@@ -2041,9 +2041,9 @@ class Director:
                 pool += [(3, "amb_backup", 45, [Step("self", "requestbackup")], "backup requested")]
         if st["speed"] > 40 or st["damage"] > 0.4:
             pool += [(3, "amb_sitrep", 45, [Step("dispatch", "requestsitrep"), Step("self", "sitrep")], "situation report")]
-        if self.heat >= 3 and t - self.started_at > 45 and self.jam_end_said and random.random() < 0.12 and self.chatter.cool.get("jam", 0) <= t:
-            self.chatter.cool["jam"] = t + 150  # a few seconds of jammed comms: every unit plays static
-            self.chatter.jam_until, self.jam_end_said = t + random.uniform(4, 8), False
+        if self.heat >= 3 and t - self.started_at > 45 and self.jam_end_said and random.random() < 0.04 and self.chatter.cool.get("jam", 0) <= t:
+            self.chatter.cool["jam"] = t + 300  # a few seconds of jammed comms: every unit plays static
+            self.chatter.jam_until, self.jam_end_said = t + random.uniform(3, 6), False
             self.chatter.jam_open = True
             say_log("comms jammed")
             return

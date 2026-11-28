@@ -31,7 +31,7 @@ for its turn before it is dropped ("not worth saying any more").
 - Lines are taken highest level first, oldest first at the same level.
 - A static or emergency tone always plays to its end before the unit speaks (the unit speaks the moment it is over). "Several units down" and
   "dispbreakaway" always come with the emergency tone.
-- Comms jammed: every unit plays static only until dispatch's comms back line has played (dispatch itself still speaks).
+- Comms jammed: every unit plays static only until dispatch's comms back line has played (dispatch itself still speaks). A jam lasts 3-6 s, is rare (about a 4% roll per idle tick, at most one per 300 s).
 
 ## Ages (how long a line may wait for its turn)
 
