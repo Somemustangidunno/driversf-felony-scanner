@@ -1039,6 +1039,7 @@ class Director:
         self.rb_announced = False
         self.rb_min = 1e9  # the closest the player has come to the roadblock
         self.rb_resolved = True
+        self.rb_last, self.rb_last_t = -1.0, 0.0  # the last distance to the roadblock the state line gave, and when
         self.rb_gap = ""  # where the roadblock has its opening: left | middle ("" when not known)
         self.rb_outcome: bool | None = None  # what the game did when it last tried to build a roadblock (True: built)
         self.joins = 0  # units that joined the pursuit
@@ -1498,6 +1499,8 @@ class Director:
         force = float(d.get("force", 0))
         if force >= 3000:
             self.last_hit = now()
+        if with_ == "cop" and resp == "player" and self.begun and not self.rb_resolved and 0 <= self.rb_last <= 60 and now() - self.rb_last_t <= 3:
+            with_ = "roadblock"  # (the roadblock's cars are chasers too, once he is at them: the game's own test says cop)
         if with_ == "cop":
             if not self.begun:  # a cop who is stopping him
                 if resp == "player" and force >= self.RAM_FORCE:
@@ -1582,8 +1585,12 @@ class Director:
         if self.followup and self.followup[0] == "roadblock":
             self.followup = None  # it is built: nobody asks where it is
         self.rb_waiting, self.rb_announced, self.rb_resolved, self.rb_min = True, False, False, 1e9
+        self.rb_last, self.rb_last_t = -1.0, 0.0
         if not (self.st and self.st.get("rb", -1) >= 0):  # no distance in the log: said at once
             self._announce_roadblock()
+
+    RB_WARN = 14.0  # s before he reaches a roadblock that its warning is said
+    RB_STEP = 1.5  # s between two state lines
 
     def _announce_roadblock(self) -> None:
         if self.rb_announced:
@@ -1593,7 +1600,7 @@ class Director:
         if random.random() < 0.5:  # (the units that chase say he is approaching it)
             tags = ("approach",)
         self.rb_gap = ""
-        self.say("roadblock", 20, [Step(random.choice(["self", "dispatch"]), "roadblockdeployed", tags=tags)], prio=P_IMPORTANT, age=6, label="roadblock ahead")
+        self.say("roadblock", 20, [Step(random.choice(["self", "dispatch"]), "roadblockdeployed", tags=tags)], prio=P_HIT, age=8, label="roadblock ahead")
 
     def _roadblock_result(self, hit: bool) -> None:
         if self.rb_resolved:
@@ -1601,9 +1608,9 @@ class Director:
         self.rb_resolved = True
         who = random.choice(["self", "dispatch"])
         if hit:
-            self.say("rbresult", 10, [Step(who, "roadblockhit")], prio=P_IMPORTANT, age=8, label="roadblock hit")
+            self.say("rbresult", 10, [Step(who, "roadblockhit")], prio=P_HIT, age=12, label="roadblock hit")
         else:
-            self.say("rbresult", 10, [Step(who, "roadblockmissed")], prio=P_IMPORTANT, age=8, label="roadblock missed")
+            self.say("rbresult", 10, [Step(who, "roadblockmissed")], prio=P_HIT, age=12, label="roadblock missed")
 
     def on_roadblock_gone(self):
         self.rb_waiting = False
@@ -1681,12 +1688,21 @@ class Director:
             self.say("fine", 10, [Step("self", "fine")], prio=P_EVENT, age=8, label="driver pulling over")
         rb = self.st["rb"]
         if rb >= 0:
-            if self.rb_waiting and rb < 260:
+            # "heading into a roadblock" is said by how long it is before he gets there, not by how far it is: a car at 50 m/s that is told at
+            # 260 m has 5 s, less than the line takes
+            if self.rb_waiting and rb / max(speed, 8.0) <= self.RB_WARN:
                 self._announce_roadblock()
             if not self.rb_resolved:
                 self.rb_min = min(self.rb_min, rb)
-                if self.rb_min < 50 and rb > self.rb_min + 15:  # past it without a collision
+                if self.rb_min < max(50.0, speed * self.RB_STEP) and rb > self.rb_min + 15:  # past it without a collision
                     self._roadblock_result(False)
+            self.rb_last, self.rb_last_t = rb, t
+        elif self.rb_last >= 0:
+            # the roadblock's cars are gone from the state line (they join the chase once he is past, or it is cleared away): near, he passed it
+            # (the line is every 1.5 s, so "near" is as far as he goes in two lines); far, it was taken down
+            if not self.rb_resolved and self.rb_last <= max(60.0, speed * 2 * self.RB_STEP):
+                self._roadblock_result(False)
+            self.rb_last = -1.0
         if speed < 2.5 and chasers and self.begun:  # stopped with cops about
             self.stopped_since = self.stopped_since or t
             if t - self.stopped_since > 3 and not self.stop_said:

@@ -1,0 +1,38 @@
+[Scanner] alive
+Presence set to Trying To Lose The Cops
+GETAWAY CONSIDERED RESISTING ARREST
+getawaysettings changed to Heat3
+[Scanner] unit model=280 kind=base
+[Scanner] state heat=3 speed=50 damage=0 chasers=2 nearest=30 heading=1 rb=-1 cut=0
+#wait 3
+[Scanner] state heat=3 speed=50 damage=0 chasers=2 nearest=30 heading=1 rb=-1 cut=0
+#wait 30
+#comment fast car, the roadblock spawns 420 m ahead: warned at once; sampling jumps over it: missed when its cars leave the state line
+FELONY ROADBLOCK SPAWNED
+TRIED TO SPAWN ROADBLOCK
+[Scanner] state heat=3 speed=50 damage=0 chasers=2 nearest=30 heading=1 rb=420 cut=0
+#wait 1.5
+[Scanner] state heat=3 speed=50 damage=0 chasers=2 nearest=30 heading=1 rb=345 cut=0
+#wait 1.5
+[Scanner] state heat=3 speed=50 damage=0 chasers=2 nearest=30 heading=1 rb=270 cut=0
+#wait 1.5
+[Scanner] state heat=3 speed=50 damage=0 chasers=2 nearest=30 heading=1 rb=195 cut=0
+#wait 1.5
+[Scanner] state heat=3 speed=50 damage=0 chasers=2 nearest=30 heading=1 rb=120 cut=0
+#wait 1.5
+[Scanner] state heat=3 speed=50 damage=0 chasers=2 nearest=30 heading=1 rb=45 cut=0
+#wait 1.5
+[Scanner] state heat=3 speed=50 damage=0 chasers=2 nearest=30 heading=1 rb=-1 cut=0
+#wait 25
+#comment slow car: warned 14 s out; then a hit by a cop-classed collision
+FELONY ROADBLOCK SPAWNED
+TRIED TO SPAWN ROADBLOCK
+[Scanner] state heat=3 speed=15 damage=0 chasers=2 nearest=30 heading=1 rb=300 cut=0
+#wait 1.5
+[Scanner] state heat=3 speed=15 damage=0 chasers=2 nearest=30 heading=1 rb=100 cut=0
+#wait 1.5
+[Scanner] state heat=3 speed=15 damage=0 chasers=2 nearest=30 heading=1 rb=20 cut=0
+[Scanner] collision with=cop resp=player force=60000 model=280 dir=front id=AAAA
+#wait 4
+[Scanner] state heat=3 speed=15 damage=0 chasers=2 nearest=30 heading=1 rb=-1 cut=0
+#wait 10
