@@ -18,6 +18,7 @@ dropped, no line repeats until a good number of others have played, and a pursui
 from __future__ import annotations
 
 import argparse
+import atexit
 import collections
 import json
 import os
@@ -628,6 +629,24 @@ JAM_GRACE = 14.0  # how long after a jam the units stay on static when dispatch'
 
 class Chatter:
     """Queue of sequences of transmissions. A sequence plays whole, one transmission at a time, in the order given."""
+
+    @property
+    def air_on(self) -> bool:
+        return self._air_on
+
+    @air_on.setter
+    def air_on(self, on: bool) -> None:
+        """The helicopter is on station: the flag file the Felony Rework reads (it widens the cops' radius while it is there)."""
+        self._air_on = on
+        if DRY:
+            return
+        path = Path(self.cfg.get("air_flag") or Path(self.cfg["log"]).parent / "Common" / "UserLuaScripts" / "felonyrework" / "airsupport.txt")
+        try:
+            path.write_text("return true\n" if on else "return false\n", encoding="ascii")
+        except OSError as e:  # (no Felony Rework folder there: the voice goes on without the effect)
+            if not getattr(self, "_air_warned", False):
+                self._air_warned = True
+                say_log(f"air support flag not written ({path}): {e}")
 
     def __init__(self, cfg: dict, lib: Library, audio: Audio, music: Music):
         self.cfg, self.lib, self.audio, self.music = cfg, lib, audio, music
@@ -2204,6 +2223,7 @@ def main() -> None:
     audio = Audio(cfg)
     music = Music(cfg, audio)
     chatter = Chatter(cfg, lib, audio, music)
+    atexit.register(lambda: setattr(chatter, "air_on", False))  # (the helicopter is off the flag file when the scanner stops)
     director = Director(cfg, chatter, music)
     threading.Thread(target=chatter.run, daemon=True).start()
 
