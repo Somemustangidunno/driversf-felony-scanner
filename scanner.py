@@ -609,6 +609,7 @@ class Step:
         self.under = under  # urgent: no keying chirp, the `pre` clip plays under the line instead of before it
 
 
+ROADBLOCK_ACTIONS = frozenset({"roadblockdeployed", "roadblockhit", "roadblockmissed"})
 ALERT_ACTIONS = frozenset({"dispbreakaway", "multipleunitsdown"})  # dispatch's "he is getting away" and a unit's "several units down": the emergency tone first
 # What Cross says in place of a generic unit line (the lines he has recordings of that fit a unit that is in the chase)
 CROSS_SELF_ACTIONS = frozenset({"aggressive", "requestbackup", "losing", "sitrep", "enemycrashed", "bustevaded", "stuntspin", "passive",
@@ -895,6 +896,17 @@ class Chatter:
             line = self.lib.pick(voice, step.action, step.tags)
             if line:
                 break
+        if line is None and step.action in ROADBLOCK_ACTIONS:
+            # dispatch has no recording of the roadblock hit and miss, and few units have the "approaching" ones: a unit says it, and
+            # without the tags if need be, rather than the moment passing in silence
+            for voice_name, tags in ((step.voice, step.tags), ("self", step.tags), ("self", ())):
+                alt = Step(voice_name, step.action, step.pre, step.model, step.callsign, tags, step.under)
+                for voice in self.candidates(alt, used):
+                    line = self.lib.pick(voice, step.action, tags)
+                    if line:
+                        break
+                if line:
+                    break
         if line is None:
             return [], None
         clips = []
@@ -1058,6 +1070,7 @@ class Director:
         self.rb_announced = False
         self.rb_min = 1e9  # the closest the player has come to the roadblock
         self.rb_resolved = True
+        self.cop_hit_t = -1e9  # when he last hit a cop
         self.rb_last, self.rb_last_t = -1.0, 0.0  # the last distance to the roadblock the state line gave, and when
         self.rb_gap = ""  # where the roadblock has its opening: left | middle ("" when not known)
         self.rb_outcome: bool | None = None  # what the game did when it last tried to build a roadblock (True: built)
@@ -1518,7 +1531,11 @@ class Director:
         force = float(d.get("force", 0))
         if force >= 3000:
             self.last_hit = now()
-        if with_ == "cop" and resp == "player" and self.begun and not self.rb_resolved and 0 <= self.rb_last <= 60 and now() - self.rb_last_t <= 3:
+        if with_ == "cop" and resp == "player" and self.begun:
+            self.cop_hit_t = now()  # (the state line after it tells whether he was at the roadblock)
+        # the last state line is up to 1.5 s old, and at 68 m/s that is 100 m: the distance now is that less what he drove since
+        rb_now = self.rb_last - (self.st or {}).get("speed", 0.0) * (now() - self.rb_last_t) if self.rb_last >= 0 else -1.0
+        if with_ == "cop" and resp == "player" and self.begun and not self.rb_resolved and rb_now <= 60 and now() - self.rb_last_t <= 3:
             with_ = "roadblock"  # (the roadblock's cars are chasers too, once he is at them: the game's own test says cop)
         if with_ == "cop":
             if not self.begun:  # a cop who is stopping him
@@ -1711,6 +1728,8 @@ class Director:
             # 260 m has 5 s, less than the line takes
             if self.rb_waiting and rb / max(speed, 8.0) <= self.RB_WARN:
                 self._announce_roadblock()
+            if not self.rb_resolved and rb <= 25 and t - self.cop_hit_t <= 2.5:
+                self._roadblock_result(True)  # he hit a cop right at it
             if not self.rb_resolved:
                 self.rb_min = min(self.rb_min, rb)
                 if self.rb_min < max(50.0, speed * self.RB_STEP) and rb > self.rb_min + 15:  # past it without a collision
