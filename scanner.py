@@ -1071,6 +1071,7 @@ class Director:
         self.rb_min = 1e9  # the closest the player has come to the roadblock
         self.rb_resolved = True
         self.cop_hit_t = -1e9  # when he last hit a cop
+        self.rb_none = False  # the game's last try built nothing
         self.rb_last, self.rb_last_t = -1.0, 0.0  # the last distance to the roadblock the state line gave, and when
         self.rb_gap = ""  # where the roadblock has its opening: left | middle ("" when not known)
         self.rb_outcome: bool | None = None  # what the game did when it last tried to build a roadblock (True: built)
@@ -1575,6 +1576,7 @@ class Director:
         """The game has tried to build a roadblock (the line comes after the result: the cars or "no roadblock"): a unit asks
         for one and dispatch approves or denies it by what the game did."""
         outcome, self.rb_outcome = self.rb_outcome, None
+        self.chatter.cancel_labels(("roadblock requested, approved", "roadblock requested, denied"))  # built (or not) now: an answer still waiting is moot
         if outcome is not None:
             self._roadblock_exchange(outcome)  # (the game has said so before, with "roadblock outlook": then this is a repeat, held off)
 
@@ -1606,16 +1608,21 @@ class Director:
             self._expect("roadblock")
 
     def on_roadblock_layout(self):
+        self.rb_none = False
         self.rb_gap = "left"  # both right cars: the opening is on the left
 
     def on_roadblock_layout_all(self):
+        self.rb_none = False
         self.rb_gap = "middle"
 
     def on_roadblock_none(self):
-        self.rb_outcome, self.rb_gap = False, ""
+        self.rb_outcome, self.rb_gap, self.rb_none = False, "", True
 
     def on_roadblock(self):
         if not self.in_pursuit:
+            return
+        if self.rb_none:  # the game prints "spawned" after a roll of no roadblock too: there is nothing to warn about
+            self.rb_none = False
             return
         self.rb_outcome = True
         if self.followup and self.followup[0] == "roadblock":
