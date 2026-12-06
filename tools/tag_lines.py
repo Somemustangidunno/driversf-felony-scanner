@@ -150,6 +150,18 @@ RANGE_RULES = {
         "side": _r((7410, 7575)),  # side-swipe and T-bone
     },
 }
+# Lines the transcript rules do not tag as a part's state but that say it: there is no recording of a door or a trunk falling off, so the
+# nearest ones stand in (a trunk "wide open" / "popped" / "blown open" is a trunk that has gone; "might blow out", "could fly off" is one that hangs).
+EXTRA_TAGS = {
+    "cop1/enemycrashed/temp_part13 (3).mp3": ("parts", "gone"),  # "His trunk is wide open."
+    "cop1/enemycrashed/temp_part14 (3).mp3": ("parts", "gone"),  # "That trunk is wide open."
+    "cop2/enemycrashed/temp_part15 (3).mp3": ("parts", "gone"),  # "trunk is pop."
+    "fed1/enemycrashed/temp_part7 (3).mp3": ("parts", "gone"),  # "blown his trunk wide open"
+    "fed2/enemycrashed/temp_part8 (3).mp3": ("parts", "gone"),  # "door is wide open"
+    "cop3/enemycrashed/temp_part15 (3).mp3": ("parts", "loose"),  # "his trunk might blow out ... it's gonna bust open soon"
+    "cop3/enemycrashed/temp_part16 (3).mp3": ("parts", "loose"),
+    "fed1/enemycrashed/temp_part8 (3).mp3": ("loose",),  # "truck lid is broken, I think it could fly off"
+}
 AUTHORITATIVE = {"rammed"}  # the range tags replace the transcript's for a numbered file
 # folders where the name rules and the transcript rules both apply
 BOTH = {"busting", "stuntspin"}
@@ -186,6 +198,7 @@ def main() -> None:
         found = [] if (ranged is not None and action in AUTHORITATIVE) else [t for t, rx in rules.items() if matches(rx, row.get("t", ""))]
         found += ranged or []
         found += [t for t, rx in FILE_RULES.get((voice, action), {}).items() if re.search(rx, name)]
+        found += [t for t in EXTRA_TAGS.get(row["f"], ()) if t not in found]
         if voice != "air" and re.search(AIR, row.get("t", ""), re.I):
             found.append("air")
         if action in MULTI_ACTIONS and re.search(MULTI, row.get("t", ""), re.I):

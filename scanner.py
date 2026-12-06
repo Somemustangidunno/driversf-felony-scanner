@@ -218,7 +218,7 @@ class Library:
 
     def pick(self, profile: str, action: str, want: tuple = ()) -> Path | None:
         want = tuple(w for w in want if w != "spikes")  # the game has no spike strips: never asked for
-        required = {w[1:] for w in want if w.startswith("=")}  # "=air": only a line with that tag will do (else this voice has none)
+        required = {w[1:] for w in want if w.startswith("=")}  # "=air": only a line with that tag will do (else this voice has none); with several, a line with all of them
         want = tuple(w.lstrip("=") for w in want)
         """A clip of a folder. A line the index tagged (RESTRICTED: it names spikes, an opening on one side ...) is played only
         when `want` holds its tag; with tags in `want`, the lines that have one are the ones chosen when there are any."""
@@ -230,7 +230,7 @@ class Library:
             hit = [f for f in files if tagged(f) and set(tagged(f)) & set(want)]
             files = hit or files
             if required:
-                files = [f for f in files if required & set(self.tags.get(f"{profile}/{action}/{f.name}", ()))]
+                files = [f for f in files if required <= set(self.tags.get(f"{profile}/{action}/{f.name}", ()))]  # (all of them: "=loose" and "=bumper" is a line about a loose bumper)
         elif required:
             return None
         if not files:
@@ -604,8 +604,11 @@ class Step:
     tone) and whether the unit gives its callsign first."""
 
     def __init__(self, voice: str, action: str, pre: str | None = None, model: str | None = None, callsign: bool = False, tags: tuple = (),
-                 under: bool = False):
+                 under: bool = False, prefer: tuple = (), fallback_chance: float = 1.0):
         self.voice, self.action, self.pre, self.model, self.callsign, self.tags = voice, action, pre, model, callsign, tags
+        # prefer: tags ("=" ones, all of them) of the line this step is really for, looked for in every voice before `tags` is tried; when no voice has
+        # one, the more general `tags` line plays with the chance fallback_chance (a line about a hanging bumper, else the generic "parts are coming off")
+        self.prefer, self.fallback_chance = prefer, fallback_chance
         self.under = under  # urgent: no keying chirp, the `pre` clip plays under the line instead of before it
 
 
@@ -892,10 +895,18 @@ class Chatter:
             # comms down: only static; the units stay on it until dispatch has said they are back
             return [c for c in (self.lib.pick("misc", "chirpgeneric"), self.lib.pick("misc", "static"), self.lib.pick("misc", "radiooff")) if c], None
         line = voice = None
-        for voice in self.candidates(step, used):
-            line = self.lib.pick(voice, step.action, step.tags)
-            if line:
-                break
+        if step.prefer:
+            for voice in self.candidates(step, used):
+                line = self.lib.pick(voice, step.action, step.prefer)
+                if line:
+                    break
+            if line is None and random.random() >= step.fallback_chance:
+                return [], None  # (no line of this part, and the dice say no to the general one)
+        if line is None:
+            for voice in self.candidates(step, used):
+                line = self.lib.pick(voice, step.action, step.tags)
+                if line:
+                    break
         if line is None and step.action in ROADBLOCK_ACTIONS:
             # dispatch has no recording of the roadblock hit and miss, and few units have the "approaching" ones: a unit says it, and
             # without the tags if need be, rather than the moment passing in silence
@@ -1036,6 +1047,7 @@ class Director:
         self.panel_seen: dict = {}  # car -> (the panels already said to hang, to be gone)
         self.panel_live_at = -1e9  # when the last panel state came
         self.last_part_said = -1e9
+        self.last_generic_damage = -1e9
         self.cop_mode = False  # the player is a cop in this pursuit (the suspect is the AI car the state lines are about)
         self.feds_here = False  # an interceptor or a SWAT truck is in this pursuit
         self.takeover_said = False  # the federal takeover was announced in this pursuit
@@ -1181,6 +1193,7 @@ class Director:
     PANEL_PART = {35: "bumper", 36: "bumper", 33: "fender", 34: "fender", 4: "hood", 5: "trunk", 124: "trunk",
                   31: "door", 32: "door", 54: "door", 55: "door", 52: "door", 53: "door"}
     PART_GAP = 5.0  # s between two lines about the parts of the suspect's car
+    GENERIC_PART_CHANCE = 0.5  # that a part with no line of its own hanging off is told with the general one
     LOOSE_AGE = 120.0  # s a line about a hanging part may wait for its turn (it is dropped at once when the part falls off)
 
     def on_panelrec(self, model, values):
@@ -1222,11 +1235,13 @@ class Director:
             if part is None:
                 continue
             if state == "loose":  # queued like any talk, and kept a long time: it waits for a quiet moment, unless the part falls off first
-                self.say(f"part:loose:{part}", 8, [Step("self", "enemycrashed", tags=(part, "parts", "=loose"))], prio=P_AMBIENT, age=self.LOOSE_AGE,
+                # the line of this very part when any voice has one; else a general "something is coming off" line, by chance
+                self.say(f"part:loose:{part}", 8, [Step("self", "enemycrashed", tags=(part, "parts", "=loose"), prefer=("=loose", "=" + part, "parts", "major", "minor"),
+                                                          fallback_chance=self.GENERIC_PART_CHANCE)], prio=P_EVENT, age=self.LOOSE_AGE,
                          label=f"part loose: {car}:{bit}")
             elif now() - self.last_part_said >= self.PART_GAP:  # a part that falls off is said at once
                 self.last_part_said = now()
-                self.say(f"part:gone:{part}", 8, [Step("self", "enemycrashed", tags=(part, "parts", "=gone"))], prio=P_EVENT, age=12,
+                self.say(f"part:gone:{part}", 8, [Step("self", "enemycrashed", tags=(part, "parts", "=gone"), prefer=("=gone", "=" + part, "parts", "major", "minor"))], prio=P_EVENT, age=12,
                          label=f"part gone: {part}")
 
     def _panel_retry(self) -> None:
@@ -1663,22 +1678,30 @@ class Director:
     PART_TAGS = (("bumper", "parts"), ("bumper", "parts"), ("bumper", "parts"), ("fender", "parts"), ("fender", "parts"), ("parts",), ("parts",),
                  ("hood", "parts"), ("trunk", "parts"), ("door", "parts"))  # weighted: the game gives no part, bumpers go first
 
+    GENERIC_MIN_GAIN = 0.06  # damage a state reading (1.5 s) must add for a unit to say how bad it looks: less is a scrape
+    GENERIC_GAP = 25.0  # s between two of those reports
+    MAJOR_FROM = 0.45  # damage from which the report is a "major" one
+
     def _damage_step(self, before: float, after: float, t: float):
-        """The car's damage passes a step: right after a hard hit a part has come off (the game tells nothing of which: no
-        callback for a panel detaching exists in its Lua), else a unit reports how bad it looks. The lines are the
-        suspect-crashed ones of the voices, picked by their tag (tools/tag_lines.py)."""
+        """The suspect's car takes damage. Right after a hard hit that passes a step a part has come off (the game tells nothing of which: no
+        callback for a panel detaching exists in its Lua) when the panel state is not there to say it; otherwise a unit reports how bad it looks, by
+        chance: the harder the hit the likelier, never for a scrape. The lines are the suspect-crashed ones of the voices, picked by their tag
+        (tools/tag_lines.py)."""
         crossed = [kind for step, kind in self.DAMAGE_STEPS if before < step <= after]
-        if not crossed or not self.begun or self.searching:
+        if not self.begun or self.searching:
             return
         if t - self.last_hit < 2.5 and t - self.panel_live_at < 10:
             return  # the panel state says which part is hanging or gone (on_panels): no guess
-        if t - self.last_hit < 2.5:
-            tags = random.choice(self.PART_TAGS)
-            label = "part off the suspect's car"
-        else:
-            tags = (crossed[-1],)
-            label = "suspect's damage reported"
-        self.say("damage", 8, [Step("self", "enemycrashed", tags=tags)], prio=P_AMBIENT, age=15, label=label)
+        if crossed and t - self.last_hit < 2.5:
+            self.say("damage", 8, [Step("self", "enemycrashed", tags=random.choice(self.PART_TAGS))], prio=P_AMBIENT, age=15,
+                     label="part off the suspect's car")
+            return
+        gain = after - before
+        if gain < self.GENERIC_MIN_GAIN or t - self.last_generic_damage < self.GENERIC_GAP or random.random() >= min(0.9, 0.2 + 2 * gain):
+            return
+        self.last_generic_damage = t
+        self.say("damage", 8, [Step("self", "enemycrashed", tags=("major" if after >= self.MAJOR_FROM else "minor",))], prio=P_AMBIENT, age=15,
+                 label="suspect's damage reported")
 
     # -- state of the pursuit
     BRAKE_DECEL = 3.5  # m/s per s of slowing down that counts as the suspect on the brakes (the game logs no pedal, so the speed tells)

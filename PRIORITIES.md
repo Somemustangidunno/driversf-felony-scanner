@@ -67,3 +67,5 @@ A line that waited longer than its age is not said at all.
 ## Voices of federal cars
 
 A federal car (every car from felony level 5; an interceptor, SWAT truck or the Corvette at any level) has any of the usual voices: fed1 or fed2 with a flat 65% chance, otherwise one of the patrol voices. Parts hanging or falling off while the suspect is out of sight are said once the suspect is found again, and a repaired part can be called out again.
+
+Parts: a hanging or lost part is told with a line of that very part (any voice that has one: `=loose`/`=gone` and the part's tag), always. With no such line anywhere a hanging part gets the general "parts are coming off" line with a 50% chance. The general damage report ("minor"/"major") is a chance per hit: never for a gain under 0.06 damage, else 20% + twice the gain (at most 90%), at most one per 25 s. There are no recordings of a door or trunk falling off: the nearest lines stand in (`EXTRA_TAGS` in tools/tag_lines.py).
