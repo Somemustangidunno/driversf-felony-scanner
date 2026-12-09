@@ -1023,6 +1023,8 @@ class Director:
         self.next_dispatch_idle = now() + random.uniform(*cfg["dispatch_idle_seconds"])
         self.quiet_until = 0.0  # no free-roam talk before this (just after a pursuit)
         self.cut_until = 0.0  # no talk during the game's cutscenes
+        self.cop_over_until = 0.0  # the player's cop pursuit has just ended: the game's own level and census lines of its end are not a new pursuit
+        self.open_due = 0.0  # a cop pursuit's opening lines wait for the game's start cutscene: when they are due at the latest
         self.last_hit = 0.0  # when the player's car was last hit hard (a part may come off)
         self.in_garage = False  # the player is in a garage (the game prints "garage in" and "garage out")
         self.resume_cooldown_at = 0.0  # when the cooldown songs come back after a garage visit that did not complete the escape
@@ -1168,6 +1170,8 @@ class Director:
     def on_pursuit_start(self):
         if self.in_pursuit:
             return
+        if now() < self.cop_over_until:
+            return  # a cop pursuit has just ended (busted, wrecked, escaped): what the game prints as it ends is not a new pursuit
         self.chatter.cancel_labels(self.SEARCH_TALK + self.LOST_TALK)  # a new pursuit: the old search and lost talk is out of date
         self._reset_pursuit()
         self.in_pursuit, self.started_at = True, now()
@@ -1296,11 +1300,15 @@ class Director:
 
     def on_cop_start(self):
         """A pursuit where the player is the cop: it begins at once (no warning phase, no spotted sequence), the suspect is the AI car."""
+        self.cop_over_until = 0.0
         self.on_pursuit_start()
         self.cop_mode = True
         self.spotted_until = 0.0
         self._update_hold()
         self._begin()
+
+    COP_OVER_QUIET = 40.0  # s after a cop pursuit ends in which the game's own end-of-pursuit lines (a level, "census over") start nothing
+    COP_OPEN_WAIT = 2.5  # s a cop pursuit waits for the game's start cutscene before it opens anyway
 
     def on_cop_end(self, how):
         """The suspect is busted or wrecked (in custody) or got away (all chasers down, the area left, the escape timer): when he is
@@ -1308,6 +1316,8 @@ class Director:
         if not self.in_pursuit:
             return
         self.in_pursuit, self.searching = False, False
+        self.open_due = 0.0
+        self.cop_over_until = now() + self.COP_OVER_QUIET
         self.quiet()
         if how in ("busted", "wrecked"):
             self.say("busted", 5, [Step("self", "arrest"), Step("dispatch", "arrestacknowledge")], prio=P_CRITICAL, age=15, label="suspect in custody")
@@ -1325,6 +1335,14 @@ class Director:
         self.next_ambient = now() + 12
         if intro:
             self.want_music("intro")
+        if self.cop_mode:
+            self.open_due = now() + self.COP_OPEN_WAIT  # the game plays a cutscene as the pursuit starts: it would cut the opening off (tick says it after)
+            return True
+        self._open_chase()
+        return True
+
+    def _open_chase(self) -> None:
+        """The opening lines of a chase: the unit's report and dispatch's answer (and the federal takeover when the feds are already in)."""
         opening = "pursuitstartwanted" if self.reported_spot else random.choice(["pursuitstartwanted", "pursuitstartranaway"])
         steps = [Step("self", opening, pre="emergency", tags=("reinit", "reported") if self.reported_spot else ())]
         tier = "pursuitstartacknowledgehigh" if self.heat >= 4 else "pursuitstartacknowledgemed" if self.heat >= 2 else "pursuitstartacknowledge"
@@ -1332,7 +1350,6 @@ class Director:
         self.say("start", 5, steps, prio=P_IMPORTANT, age=15, label="pursuit start")
         if self.feds_here and self.heat >= 4:
             self._takeover()
-        return True
 
     def on_resisting(self):
         if not self.in_pursuit:
@@ -1368,6 +1385,8 @@ class Director:
         n = int(n)
         if n == 0:
             return
+        if not self.in_pursuit and now() < self.cop_over_until:
+            return  # (the level the game sets as a cop pursuit ends: it started the intro over the busted music)
         if not self.in_pursuit:
             self.on_pursuit_start()
         old, self.heat = self.heat, n
@@ -1568,6 +1587,8 @@ class Director:
                 model = car_key(d.get("model", ""), d.get("id") if d.get("id") != "0" else None)  # the very cop who was hit
                 if model in self.wrecked_at:
                     pass  # a unit that is down does not tell about the hit that did it
+                elif self.cop_mode and (self.open_due or now() - self.started_at < 5.0):
+                    pass  # the pursuit's opening is still to be said: the suspect's car touching a unit as it starts does not cut it off
                 elif now() - self.hit_said.get(model, -1e9) >= self.HIT_COOLDOWN and self._burst_ok("hit"):  # a unit that was hit does not report it again for a while
                     self.hit_said[model] = now()
                     self.say("copsrammed", 6, [Step("self", "rammed", "static", model=model if model not in ("", "0") else None, tags=(where,) if where else ())],
@@ -1907,6 +1928,8 @@ class Director:
 
     def on_cutscene_off(self):
         self.in_cutscene = False
+        if self.open_due:
+            self.open_due = max(self.open_due, now() + 0.6)  # the cop pursuit's opening, once the picture is back
         self._update_hold()
 
     def on_fine_paid(self):
@@ -2099,6 +2122,10 @@ class Director:
             self.chatter.set_hold(False)
         elif self.chatter.hold and not self.in_cutscene and t >= self.spotted_until:
             self._update_hold()
+        if self.open_due and not self.in_cutscene and t >= self.open_due:  # a cop pursuit's opening, after the game's start cutscene
+            self.open_due = 0.0
+            if self.in_pursuit:
+                self._open_chase()
         if self.backup_asked and t - self.backup_asked[0] > 6:  # dispatch answers by what the game did
             _, joins = self.backup_asked
             self.backup_asked = None

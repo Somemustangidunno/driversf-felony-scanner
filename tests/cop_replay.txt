@@ -1,0 +1,15 @@
+[Lua] [Scanner] cop start
+#wait 1
+[Lua] [Scanner] cutscene on
+[Lua] getawaysettings changed to Heat1
+#wait 3
+[Lua] [Scanner] cutscene off
+#wait 6
+[Lua] [Scanner] alive
+#wait 5
+[Lua] [Scanner] cop end how=busted
+#wait 1
+[Lua] getawaysettings changed to Heat3
+#wait 7
+Pursuit census (over)
+#wait 6
