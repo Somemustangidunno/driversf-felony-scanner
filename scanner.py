@@ -139,6 +139,7 @@ PATTERNS = [
     (re.compile(r"(?:(\S+) )?MODEL ID: (\d+) DAMAGE LEVEL: ([\d.]+) FOLLOWING AT LOW HP"), "low_hp"),
     (re.compile(r"\[Scanner\] cop_wrecked model=(\d+)(?: id=(\S+))?"), "cop_wrecked"),
     (re.compile(r"Cop dismissed: model (\d+)(?: id=(\S+))?"), "dismissed"),
+    (re.compile(r"\[Scanner\] roadblock car id=(\S+) model=(\d+)"), "roadblock_car"),
     (re.compile(r"\[Scanner\] roadblock outlook (approved|denied)"), "roadblock_outlook"),
     (re.compile(r"TRIED TO SPAWN ROADBLOCK"), "roadblock_try"),
     (re.compile(r"TRIED SPAWNING BOTH RIGHT CARS"), "roadblock_layout"),
@@ -1086,6 +1087,7 @@ class Director:
         self.rb_none = False  # the game's last try built nothing
         self.rb_last, self.rb_last_t = -1.0, 0.0  # the last distance to the roadblock the state line gave, and when
         self.rb_gap = ""  # where the roadblock has its opening: left | middle ("" when not known)
+        self.rb_cars: set[str] = set()  # the ids of the roadblock's cars (the game script logs each one as it spawns): a hit on one is the roadblock hit, chaser or not
         self.rb_outcome: bool | None = None  # what the game did when it last tried to build a roadblock (True: built)
         self.joins = 0  # units that joined the pursuit
         self.losing_at = 0.0  # when "he is getting away" is due (the search has lasted)
@@ -1550,6 +1552,8 @@ class Director:
         if with_ == "cop" and resp == "player" and self.begun:
             self.cop_hit_t = now()  # (the state line after it tells whether he was at the roadblock)
         # the last state line is up to 1.5 s old, and at 68 m/s that is 100 m: the distance now is that less what he drove since
+        if with_ != "roadblock" and d.get("id") in self.rb_cars and not self.rb_resolved:
+            with_ = "roadblock"  # a car of the roadblock by its id (the game's own "roadblock" test misses a car that was not kept, or that has become a chaser)
         rb_now = self.rb_last - (self.st or {}).get("speed", 0.0) * (now() - self.rb_last_t) if self.rb_last >= 0 else -1.0
         if with_ == "cop" and resp == "player" and self.begun and not self.rb_resolved and rb_now <= 60 and now() - self.rb_last_t <= 3:
             with_ = "roadblock"  # (the roadblock's cars are chasers too, once he is at them: the game's own test says cop)
@@ -1664,11 +1668,16 @@ class Director:
         if self.rb_resolved:
             return
         self.rb_resolved = True
+        self.rb_cars.clear()  # (a car's id is its address: a stale one could be a new car's)
         who = random.choice(["self", "dispatch"])
         if hit:
             self.say("rbresult", 10, [Step(who, "roadblockhit")], prio=P_HIT, age=12, label="roadblock hit")
         else:
             self.say("rbresult", 10, [Step(who, "roadblockmissed")], prio=P_HIT, age=12, label="roadblock missed")
+
+    def on_roadblock_car(self, car, model):
+        self.rb_cars.add(car)
+        say_log("roadblock car", model, "@", car)
 
     def on_roadblock_gone(self):
         self.rb_waiting = False
