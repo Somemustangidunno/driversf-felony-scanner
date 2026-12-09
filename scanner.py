@@ -614,7 +614,7 @@ class Step:
 
 
 ROADBLOCK_ACTIONS = frozenset({"roadblockdeployed", "roadblockhit", "roadblockmissed"})
-ALERT_ACTIONS = frozenset({"dispbreakaway", "multipleunitsdown"})  # dispatch's "he is getting away" and a unit's "several units down": the emergency tone first
+ALERT_ACTIONS = frozenset({"dispbreakaway", "multipleunitsdown", "dispatchjammerend"})  # dispatch's "he is getting away" and a unit's "several units down": the emergency tone first
 # What Cross says in place of a generic unit line (the lines he has recordings of that fit a unit that is in the chase)
 CROSS_SELF_ACTIONS = frozenset({"aggressive", "requestbackup", "losing", "sitrep", "enemycrashed", "bustevaded", "stuntspin", "passive",
                                 "closetoenemy", "roadblockmissed", "roadblockhit", "roadblockdeployed", "acknowledgegeneral"})
