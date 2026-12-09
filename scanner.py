@@ -1073,6 +1073,7 @@ class Director:
         self.cross_here = False  # Cross's car is in the chase
         self.cross_said = False  # ...and he has said who he is
         self.cross_due = 0.0
+        self.transition_due = False  # the felony level rose during a search: the transition song is owed once he is found
         self.heli = None  # the helicopter on station: a dict (see _heli_spawn); it is no unit of the game, only a voice
         self.chatter.air_on = False
         self.heli_used: set[int] = set()  # the felony levels it has been here for (or gone down): once per level
@@ -1441,7 +1442,9 @@ class Director:
         # the music's state counts as what it is about to be: an intro asked for a moment ago (events arrive faster than the
         # music thread takes them) must not be overwritten by the pursuit song
         state = self.music.pending or self.music.state
-        if state not in ("intro", "idle") and not self.searching:
+        if self.searching and n > old:
+            self.transition_due = True  # the level rose while he is being looked for (the feds came in): the transition plays when he is found, not the plain heat song
+        elif state not in ("intro", "idle") and not self.searching:
             self.want_music("transition")
         elif state == "idle":
             self.want_music("heat")
@@ -1918,7 +1921,8 @@ class Director:
                 self._takeover()
             if said:  # (a search that did not last was never said: nobody says he is found)
                 self.say("regained", self.SEARCH_GAP, [Step("self", "foundenemy", "emergency")], prio=P_IMPORTANT, label="suspect found again")
-            self.want_music("heat")
+            self.want_music("transition" if self.transition_due else "heat")
+            self.transition_due = False
 
     def _set_repair(self, pending: bool) -> None:
         self.repair_pending = pending
