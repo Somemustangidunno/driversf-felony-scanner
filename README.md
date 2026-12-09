@@ -78,4 +78,4 @@ damage=.. chasers=.. nearest=.. heading=.. rb=.. cut=..` every 1.5 s of a pursui
 MIT (see `LICENSE`). The chatter structure is modelled on the Unit Vehicles addon's radio behaviour (reimplemented, no
 code copied); its recordings are its authors'.
 
-- **Playing as a cop**: the game's cop pursuit prints `[Scanner] cop start` / `cop end how=busted|wrecked|escaped`, a state line about the suspect and the same events, so the music and the talk are those of the suspect's pursuit (the suspect is "the player"); when he gets away it is over (his lost lines and the escaped music).
+- **Playing as a cop** (**work in progress**: lightly tested, expect gaps and bugs; no state or federal takeover is triggered in cop mode yet): the game's cop pursuit prints `[Scanner] cop start` / `cop end how=busted|wrecked|escaped`, a state line about the suspect and the same events, so the music and the talk are those of the suspect's pursuit (the suspect is "the player"); when he gets away it is over (his lost lines and the escaped music).
