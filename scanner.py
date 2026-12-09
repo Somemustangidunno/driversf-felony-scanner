@@ -817,6 +817,12 @@ class Chatter:
             if cur is not None and (cur.get("unit") == unit or (cur["prio"] < P_CRITICAL and cur["label"] == "damaged check-in")):
                 cur["abort"] = True  # (what the unit was saying, a bullhorn too, and anybody asking whether units are all right: nobody is, now)
 
+    def pending(self, labels: tuple) -> bool:
+        """Whether a line with a label that starts with one of these is queued or being said."""
+        with self.cv:
+            items = list(self.queue) + ([self.current] if self.current is not None else [])
+            return any(str(q.get("label", "")).startswith(labels) for q in items)
+
     def enqueue(self, steps: list[Step], prio: int = P_EVENT, max_age: float = 10.0, label: str = "", interrupt: bool = False,
                 unit: str | None = None) -> None:
         if not self.cfg.get("chatter", True):
@@ -1024,6 +1030,7 @@ class Director:
         self.quiet_until = 0.0  # no free-roam talk before this (just after a pursuit)
         self.cut_until = 0.0  # no talk during the game's cutscenes
         self.cop_over_until = 0.0  # the player's cop pursuit has just ended: the game's own level and census lines of its end are not a new pursuit
+        self.cross_due = 0.0  # when Cross may announce himself (after the level lines)
         self.open_due = 0.0  # a cop pursuit's opening lines wait for the game's start cutscene: when they are due at the latest
         self.last_hit = 0.0  # when the player's car was last hit hard (a part may come off)
         self.in_garage = False  # the player is in a garage (the game prints "garage in" and "garage out")
@@ -1057,6 +1064,7 @@ class Director:
         self.takeover_said = False  # the federal takeover was announced in this pursuit
         self.cross_here = False  # Cross's car is in the chase
         self.cross_said = False  # ...and he has said who he is
+        self.cross_due = 0.0
         self.heli = None  # the helicopter on station: a dict (see _heli_spawn); it is no unit of the game, only a voice
         self.chatter.air_on = False
         self.heli_used: set[int] = set()  # the felony levels it has been here for (or gone down): once per level
@@ -1514,13 +1522,27 @@ class Director:
         if key in self.chatter.active:
             self.chatter.active.remove(key)
 
+    HEAT_LINES = ("heat ", "federal takeover", "state units")  # the labels of the level and takeover reports
+    CROSS_WAIT = 3.0  # s after Cross's car joins before he may speak: the level report that comes with it is enqueued a moment later
+    CROSS_WAIT_MAX = 30.0  # s he waits for the level and takeover lines at most
+
+    def _cross_tick(self, t: float) -> None:
+        """Cross says who he is when no level or takeover line is queued or being said (their report comes first)."""
+        if t < self.cross_due:
+            return
+        if self.chatter.pending(self.HEAT_LINES) and t < self.cross_due + self.CROSS_WAIT_MAX:
+            return
+        self.cross_due = 0.0
+        if self.in_pursuit and self.begun:
+            self.say("cross_in", 5, [Step("cross", "onscene")], prio=P_CROSS, age=15, label="Cross takes over")
+
     def on_car_joined(self, car, model):
         model = car_key(model, car)
         self.joins += 1
         self.touch(model)
         if model in self.chatter.cross_keys and not self.cross_said and self.begun:  # Cross arrives: he says who he is and that he takes over
             self.cross_said = True
-            self.say("cross_in", 5, [Step("cross", "onscene")], prio=P_CROSS, age=15, label="Cross takes over")
+            self.cross_due = now() + self.CROSS_WAIT  # he announces himself once the level and takeover lines are said (_cross_tick)
             return
         if not self.begun and now() - self.started_at > 25:  # the chase has gone on without a level or a "resisting" line
             self._begin()
@@ -1575,7 +1597,7 @@ class Director:
 
     # -- collisions
     HIT_COOLDOWN = 60.0  # s between two hit reports of one unit
-    COPRAM_GAP = 20.0  # s between two "he hit me" lines of the units (the suspect hit by a cop), whichever unit says them
+    COPRAM_GAP = 15.0  # s between two "he hit me" lines of the units (the suspect hit by a cop), whichever unit says them
     RAM_FORCE = 2500.0  # a hit on a cop that is stopping the driver counts as a ram from this force (a scrape of 200 to 1300 does not)
     RAM_WINDOW = 6.0  # s a ram counts for the cop's warning line
 
@@ -2143,6 +2165,8 @@ class Director:
             self._update_hold()
         if self.loose_wait:
             self._loose_tick(t)
+        if self.cross_due:
+            self._cross_tick(t)
         if self.open_due and not self.in_cutscene and t >= self.open_due:  # a cop pursuit's opening, after the game's start cutscene
             self.open_due = 0.0
             if self.in_pursuit:
