@@ -632,6 +632,11 @@ BACKUP_MAX_CHASERS = 10  # the most cars the game puts in a chase (felonygetaway
 JAM_GRACE = 14.0  # how long after a jam the units stay on static when dispatch's "comms back" line has not played
 
 
+# The takeover reports are said to the end: a bullhorn line (a unit close, the suspect stopped, busted) or Cross's arrival, which outrank them, wait for
+# their turn instead of cutting off the rest of the exchange (the federal takeover was heard as its first line only).
+UNCUTTABLE = frozenset({"federal takeover", "state units"})
+
+
 class Chatter:
     """Queue of sequences of transmissions. A sequence plays whole, one transmission at a time, in the order given."""
 
@@ -854,7 +859,7 @@ class Chatter:
                     cur["abort"] = True
                 elif prio >= cur["prio"] + 2:  # an important line goes before a routine one: the clip being said ends, the rest of its talk is dropped
                     cur["yield"], cur["cut_by"] = True, f"{label} (prio {prio})"
-                elif prio >= P_CRITICAL and prio > cur["prio"]:  # a critical line waits for no one: the line
+                elif prio >= P_CRITICAL and prio > cur["prio"] and cur["label"] not in UNCUTTABLE:  # a critical line waits for no one: the line
                     cur["yield"], cur["cut_by"] = True, f"{label} (prio {prio})"  # that is being said ends, the rest of its sequence is dropped
             self.cv.notify()
 
