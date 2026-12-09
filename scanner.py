@@ -853,9 +853,9 @@ class Chatter:
                 if interrupt and steps and steps[0].pre == "static" and prio > cur["prio"]:
                     cur["abort"] = True
                 elif prio >= cur["prio"] + 2:  # an important line goes before a routine one: the clip being said ends, the rest of its talk is dropped
-                    cur["yield"] = True
+                    cur["yield"], cur["cut_by"] = True, f"{label} (prio {prio})"
                 elif prio >= P_CRITICAL and prio > cur["prio"]:  # a critical line waits for no one: the line
-                    cur["yield"] = True  # that is being said ends, the rest of its sequence is dropped
+                    cur["yield"], cur["cut_by"] = True, f"{label} (prio {prio})"  # that is being said ends, the rest of its sequence is dropped
             self.cv.notify()
 
     def set_hold(self, on: bool) -> None:
@@ -879,6 +879,7 @@ class Chatter:
             self.queue = [q for q in self.queue if q["label"] not in labels]
             if self.current is not None and self.current["label"] in labels:
                 self.current["abort" if stop_now else "yield"] = True  # (the rest is dropped)
+                self.current["cut_by"] = "cancel of " + self.current["label"]
 
     def cancel_all(self, stop_now: bool = True) -> None:
         """A pursuit ended: what was queued is dropped and (stop_now) what is being said stops."""
@@ -984,6 +985,7 @@ class Chatter:
             spoken: set[str] = set()  # the unit voices that spoke in this sequence: none of them answers another
             for n, step in enumerate(best["steps"]):
                 if best["abort"] or best["yield"] or best["gen"] != self.generation:
+                    say_log(f"   (cut before step {n + 1} of {len(best['steps'])}: " + ("aborted" if best["abort"] else "yielded" if best["yield"] else "pursuit over") + ")")
                     break
                 if n and best["prio"] < P_CRITICAL and now() - best["born"] > best["max_age"] + STALE_EXTRA:
                     break  # the rest of it would be said long after what it is about
@@ -1004,6 +1006,7 @@ class Chatter:
                     if not self.audio.play_voice(clip, lambda: best["abort"] or best["gen"] != self.generation):
                         break
                     if best["yield"]:
+                        say_log(f"   (yielded in step {n + 1} of {len(best['steps'])}; cut by: {best.get('cut_by', '?')})")
                         break
                 self.music.duck = False
                 if not best["abort"] and not best["yield"]:
