@@ -1048,6 +1048,7 @@ class Director:
         self.panel_base: dict = {}  # car -> how many readings
         self.panel_latest: dict = {}  # car -> its last panel reading (model, who, present, mode 3): what is told again once the suspect is found
         self.panel_seen: dict = {}  # car -> (the panels already said to hang, to be gone)
+        self.loose_wait: dict = {}  # (car, bit) -> (when, part): a part that hangs is said only once it has hung for LOOSE_DEBOUNCE s
         self.panel_live_at = -1e9  # when the last panel state came
         self.last_part_said = -1e9
         self.last_generic_damage = -1e9
@@ -1201,6 +1202,7 @@ class Director:
     PART_GAP = 5.0  # s between two lines about the parts of the suspect's car
     GENERIC_PART_CHANCE = 0.5  # that a part with no line of its own hanging off is told with the general one
     LOOSE_AGE = 120.0  # s a line about a hanging part may wait for its turn (it is dropped at once when the part falls off)
+    LOOSE_DEBOUNCE = 3.0  # s a part must hang before it is said to: most fall off within seconds, and the unit said "hanging" of a part that was gone by the time it spoke
 
     def on_panelrec(self, model, values):
         """One record of the panel table of a car model (the probe prints them once per model): its role and the bit of the panel's masks.
@@ -1237,18 +1239,35 @@ class Director:
         for bit, state in events:
             part = self.PANEL_PART.get(self.panel_roles.get(model, {}).get(bit, -1))
             if state == "gone":
-                self.chatter.cancel_labels((f"part loose: {car}:{bit}",))  # (it fell off: what was to be said of it hanging is out of date)
+                self.loose_wait.pop((car, bit), None)  # (it fell off before it was said to hang)
+                self.chatter.cancel_labels((f"part loose: {car}:{bit}",), stop_now=True)  # (what was to be said of it hanging is out of date: not even the clip that has begun)
             if part is None:
                 continue
-            if state == "loose":  # queued like any talk, and kept a long time: it waits for a quiet moment, unless the part falls off first
-                # the line of this very part when any voice has one; else a general "something is coming off" line, by chance
-                self.say(f"part:loose:{part}", 8, [Step("self", "enemycrashed", tags=(part, "parts", "=loose"), prefer=("=loose", "=" + part, "parts", "major", "minor"),
-                                                          fallback_chance=self.GENERIC_PART_CHANCE)], prio=P_EVENT, age=self.LOOSE_AGE,
-                         label=f"part loose: {car}:{bit}")
+            if state == "loose":  # said once it has hung a few seconds (_loose_tick), if it is still hanging then
+                self.loose_wait[(car, bit)] = (now() + self.LOOSE_DEBOUNCE, part)
             elif now() - self.last_part_said >= self.PART_GAP:  # a part that falls off is said at once
                 self.last_part_said = now()
                 self.say(f"part:gone:{part}", 8, [Step("self", "enemycrashed", tags=(part, "parts", "=gone"), prefer=("=gone", "=" + part, "parts", "major", "minor"))], prio=P_EVENT, age=12,
                          label=f"part gone: {part}")
+
+    def _loose_tick(self, t: float) -> None:
+        """The parts that have hung long enough: said, when they hang still (a part gone meanwhile is dealt with as gone), queued like any talk and kept a
+        long time: it waits for a quiet moment, unless the part falls off first."""
+        for (car, bit), (due, part) in list(self.loose_wait.items()):
+            if t < due:
+                continue
+            del self.loose_wait[(car, bit)]
+            latest = self.panel_latest.get(car)
+            if not latest or not (self.in_pursuit and self.begun) or self.searching:
+                continue
+            _, who, present, m3 = latest
+            gone = self.panel_first.get((car, "pv"), present) - present
+            if who != "S" or bit not in m3 or bit in gone:
+                continue
+            # the line of this very part when any voice has one; else a general "something is coming off" line, by chance
+            self.say(f"part:loose:{part}", 8, [Step("self", "enemycrashed", tags=(part, "parts", "=loose"), prefer=("=loose", "=" + part, "parts", "major", "minor"),
+                                                      fallback_chance=self.GENERIC_PART_CHANCE)], prio=P_EVENT, age=self.LOOSE_AGE,
+                     label=f"part loose: {car}:{bit}")
 
     def _panel_retry(self) -> None:
         """Parts that hung or fell off while the suspect was out of sight: said now that he is seen again (a reading comes only when the
@@ -2122,6 +2141,8 @@ class Director:
             self.chatter.set_hold(False)
         elif self.chatter.hold and not self.in_cutscene and t >= self.spotted_until:
             self._update_hold()
+        if self.loose_wait:
+            self._loose_tick(t)
         if self.open_due and not self.in_cutscene and t >= self.open_due:  # a cop pursuit's opening, after the game's start cutscene
             self.open_due = 0.0
             if self.in_pursuit:
