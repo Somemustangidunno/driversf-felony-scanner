@@ -1,4 +1,4 @@
-# driversf-felonyscanner
+# driversf-felony-scanner
 
 Police-scanner radio chatter and pursuit music for **Driver: San Francisco**, played by a small program that reads the
 game's `Driver.log`. It runs next to the game and mixes over its sound; it changes nothing in the game itself.

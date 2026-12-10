@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""driversf-felonyscanner: police-scanner chatter and pursuit music for Driver San Francisco.
+"""driversf-felony-scanner: police-scanner chatter and pursuit music for Driver San Francisco.
 
 It follows Driver.log (the mod's Lua scripts and the game's own scripts print what happens), turns lines into
 events, and plays radio chatter (Unit Vehicles' recorded lines) and pursuit music over the game's sound.
