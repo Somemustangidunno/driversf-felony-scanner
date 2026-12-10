@@ -3,7 +3,7 @@
 Police-scanner radio chatter and pursuit music for **Driver: San Francisco**, played by a small program that reads the
 game's `Driver.log`. It runs next to the game and mixes over its sound; it changes nothing in the game itself.
 
-- **Chatter**: Features freeroam chatter, pursuit chatter and search chatter. Features dispatch and 12 police profiles with 2 additional ones for federal units [felony 5+]
+- **Chatter**: Features freeroam chatter, pursuit chatter and search chatter totalling to roughly 20000 lines of chatter. Features dispatch and 12 police profiles with 2 additional ones for federal units [felony 5+]
 Units dynamically react to what you do in-game [requires felony patches from the main mod to fully work]
 - **Helicopter**: Chatter only, but increases vision radius of any unit that spawns during the time it's active. During felony level 3 up it has a 1 in 3 chance every 2 minutes to be requested (can be refused), stays 2 to 3 minutes (5 to 6 from level 5 / 6), talks, and leaves; once per level;
   it may have a midair collision (1.5%, it stays) or go down (0.3%, it leaves), decided when it comes and happening about halfway
@@ -19,19 +19,16 @@ Units dynamically react to what you do in-game [requires felony patches from the
 - Driver: San Francisco 1.04 with a mod that writes the event lines (below).
 - **The audio**: https://drive.google.com/drive/folders/1zpk3kVD_fDocmh8OF8OXI-4jKsqZYZ20?usp=sharing
 
-## Set up
+## Set up 
+note: doesn't need to be in the game's folder, can be anywhere
 
 1. Start `run.cmd` (or `python scanner.py`) before or after the game. The first time, a window opens for each thing it needs
-   and asks you to choose it: the game's `Driver.log` (a file), the folder of radio lines, and a folder for each of the two
-   pursuit musics, NFS Undercover's (the folder of `uctheme*` themes) and NFS Most Wanted's (its `nfs most wanted 2005` folder,
-   or the folder that holds it). Cancel a music window if you don't have that music. The choices are saved in `config.json`
-   (`log`, `chatter_root`, `music_root_undercover`, `music_root_mostwanted`; a path or a list of paths).
-   `python scanner.py --setup` asks again; `--no-gui` never opens the windows.
-2. Every time it starts, a small window asks which music to play, NFS Undercover's or NFS Most Wanted's (the last answer is
-   the default). The question is skipped when only one of them is set up. `--music undercover` or `--music mostwanted`
-   answers it from the command line.
-3. Turn the game's own radio music off.
-4. Without a mod that prints the extra lines, the scanner still reacts to the lines the game itself prints (felony
+   and asks you to choose it: the game's `Driver.log` (a file), the folder of radio lines and the folder of pursuit music.
+   The choices are saved in `config.json`. For the music you can choose a folder of themes, or one theme folder (such as
+   `nfs most wanted 2005`), and add more than one. `python scanner.py --setup` asks again; `--no-gui` never opens the windows
+   (the paths are then read from `config.json`: `log`, `chatter_root`, and `music_root`, one path or a list). 
+2. Turn the game's own radio music off.
+3. Without a mod that prints the extra lines, the scanner still reacts to the lines the game itself prints (felony
    level changes, cops joining, takedowns, busted, wrecked, escaped); the rest, below, needs them.
 
 With the Felony Rework patches an escape in a damaged car is not complete until the car is repaired (the game prints `[Scanner] repair needed` before the escape and `[Scanner] repaired` after): the cooldown music goes on, dispatch says nothing, and the cooldown song loops, and the "lost" lines and the escaped music play once the car is repaired (or swapped; a mission just stops the music) (`samples/repair-escape.log` shows it).
