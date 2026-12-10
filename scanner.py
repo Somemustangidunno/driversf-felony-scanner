@@ -379,13 +379,16 @@ class Music:
         "escaped": ("escaped",),
         "busting": ("busting",),
     }
-    LOOPING = ("heat", "cooldown_high", "busting")
+    LOOPING = ("heat", "cooldown_high")
     NEXT = {"intro": "heat", "transition": "heat", "cooldown_low": "idle", "busted": "idle", "escaped": "idle"}
 
     def __init__(self, cfg: dict, audio: Audio):
         self.cfg, self.audio = cfg, audio
         found = find_themes(cfg)
         self.theme_dirs = {name: path for name, (path, _) in found.items()}
+        self.theme_sets = {name: s for name, (_, s) in found.items()}
+        self.after_busting: str | None = None  # the state that follows the busting song once it has played out (busted)
+        self._rearm = False
         chosen = cfg.get("music_set")  # the game the player chose at the start (ask_music_set)
         self.themes = sorted(n for n, (_, s) in found.items() if not chosen or s == chosen)
         self.heat = 1  # the felony level: which heat tier of a theme that has them
@@ -445,6 +448,11 @@ class Music:
                 return
             if state == "heat" and current in ("intro", "transition"):
                 return
+            if current == "busting" and state not in ("escaped", "idle"):
+                # the busting song plays out (the countdown is shorter than it): busted follows it, nothing else cuts it
+                if state == "busted":
+                    self.after_busting, self._rearm = "busted", True
+                return
             self.pending = state
 
     # -- songs in memory
@@ -490,6 +498,12 @@ class Music:
         fresh = [s for s in songs if s not in self.recent and s != avoid] or [s for s in songs if s != avoid] or songs
         return random.choice(fresh) if fresh else None
 
+    def _duck_volume(self) -> float:
+        """The music's level while a line is spoken: Most Wanted's themes a little louder than the others."""
+        if self.theme_sets.get(self.theme or "") == "mostwanted":
+            return self.cfg.get("duck_volume_mostwanted", min(1.0, self.cfg["duck_volume"] + 0.15))
+        return self.cfg["duck_volume"]
+
     def _volume(self) -> float:
         return self.cfg["music_volume"] * self.level
 
@@ -497,6 +511,8 @@ class Music:
     def _start(self, state: str) -> None:
         self.state = state
         self.queued = None
+        if state != "busting":
+            self.after_busting = None
         if state == "idle":
             self._stop()
             return
@@ -531,6 +547,8 @@ class Music:
 
     def _next_state(self, state: str) -> str:
         """The state after a song of `state`: itself for the looping ones, else the one that follows."""
+        if state == "busting":
+            return self.after_busting or "heat"
         if state in self.LOOPING or (state == "cooldown_low" and self.loop_low):
             return state
         return self.NEXT.get(state, "idle")
@@ -577,6 +595,10 @@ class Music:
     def tick(self) -> None:
         with self.lock:
             want, self.pending = self.pending, None
+        if self._rearm:  # busted came during the busting song: it is queued behind it
+            self._rearm = False
+            if self.state == "busting" and not DRY:
+                self._queue_next()
         if want is not None:
             self._start(want)
         elif DRY:
@@ -595,7 +617,7 @@ class Music:
                 if (i != self.chan or self.state == "idle") and self.retired[i] and now() > self.retired[i]:
                     self.retired[i] = 0.0
                     self.channels[i].stop()
-        target = self.cfg["duck_volume"] if self.duck else 1.0
+        target = self._duck_volume() if self.duck else 1.0
         self.level += max(-0.04, min(0.04, target - self.level))
         if not DRY and self.state != "idle":
             volume = self._volume()
@@ -1988,8 +2010,7 @@ class Director:
             self.want_music("busting")
 
     def on_busting_stopped(self):
-        if (self.music.pending or self.music.state) == "busting":
-            self.want_music("heat")
+        pass  # the busting song plays out, then the heat songs go on (Music.go keeps anything else from cutting it)
 
     SPOTTED_SECONDS = 6.0  # the slow-motion sequence that opens a chase (the game does not report it as a cutscene)
 
@@ -2422,7 +2443,7 @@ def ask_music_set(config_path: str, cfg: dict, chosen: str | None = None) -> dic
     if chosen in available:
         cfg["music_set"] = chosen
         return cfg
-    default = cfg.get("music_set_last") if cfg.get("music_set_last") in available else available[0]
+    default = "undercover" if "undercover" in available else available[0]
     answer = default
     try:
         import tkinter
@@ -2450,13 +2471,6 @@ def ask_music_set(config_path: str, cfg: dict, chosen: str | None = None) -> dic
     root.geometry(f"+{(root.winfo_screenwidth() - root.winfo_width()) // 2}+{(root.winfo_screenheight() - root.winfo_height()) // 3}")
     root.mainloop()
     cfg["music_set"] = answer
-    if answer != cfg.get("music_set_last"):  # remembered as the window's next default
-        try:
-            saved = json.loads(Path(config_path).read_text(encoding="utf-8")) if Path(config_path).exists() else {}
-            saved["music_set_last"] = answer
-            Path(config_path).write_text(json.dumps(saved, indent=2, ensure_ascii=False) + chr(10), encoding="utf-8")
-        except OSError:
-            pass
     return cfg
 
 
