@@ -26,8 +26,10 @@ Units dynamically react to what you do in-game [requires felony patches from the
    The choices are saved in `config.json`. For the music you can choose a folder of themes, or one theme folder (such as
    `nfs most wanted 2005`), and add more than one. `python scanner.py --setup` asks again; `--no-gui` never opens the windows
    (the paths are then read from `config.json`: `log`, `chatter_root`, and `music_root`, one path or a list).
-2. Turn the game's own radio music off.
-3. Without a mod that prints the extra lines, the scanner still reacts to the lines the game itself prints (felony
+2. Every time it starts, a small window asks which music to play, NFS Undercover's or NFS Most Wanted's (the last answer is the default).    The question is skipped when the themes of only one of them (`uctheme*` folders for Undercover, a `... most wanted ...` folder for Most Wanted) are found. 
+   `--music undercover` or `--music mostwanted` answers it from the command line.
+3. Turn the game's own radio music off.
+4. Without a mod that prints the extra lines, the scanner still reacts to the lines the game itself prints (felony
    level changes, cops joining, takedowns, busted, wrecked, escaped); the rest, below, needs them.
 
 With the Felony Rework patches an escape in a damaged car is not complete until the car is repaired (the game prints `[Scanner] repair needed` before the escape and `[Scanner] repaired` after): the cooldown music goes on, dispatch says nothing, and the cooldown song loops, and the "lost" lines and the escaped music play once the car is repaired (or swapped; a mission just stops the music) (`samples/repair-escape.log` shows it).
