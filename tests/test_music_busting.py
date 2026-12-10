@@ -27,3 +27,16 @@ m = make("mw"); m.go("busting"); step(); m.current_end = 0; step(); assert m.sta
 m = make("mw"); m.go("busting"); step(); m.go("escaped"); step(); assert m.state == "escaped"                  # the pursuit ends: not held
 assert abs(make("mw")._duck_volume() - 0.45) < 1e-9 and make("uc")._duck_volume() == 0.3
 print("ok")
+# Most Wanted's themes follow the felony level: levels 1 and 2 the first theme, then one theme a level up to the last
+for n in (1, 2, 3, 4):
+    for cat in ("heat", "intro"):
+        touch("mwx", f"MWTheme{n}", cat, "default", f"{n}.mp3")
+cfg3 = {"music_root_mostwanted": str(root / "mwx"), "music_set": "mostwanted", "theme": "random", "duck_volume": 0.3}
+pm = sc.Music(cfg3, types.SimpleNamespace(pg=None)); pm.choose_theme()
+want = {1: "MWTheme1", 2: "MWTheme1", 3: "MWTheme2", 4: "MWTheme3", 5: "MWTheme4", 6: "MWTheme4"}
+for level, theme in want.items():
+    pm.heat = level; assert pm.theme == theme, (level, pm.theme)
+assert [p.name for p in pm.songs("heat")] == ["4.mp3"]
+cfg3["theme"] = "MWTheme3"; pm = sc.Music(cfg3, types.SimpleNamespace(pg=None)); pm.choose_theme(); pm.heat = 6; assert pm.theme == "MWTheme3"   # a named theme stays
+cfg3["theme"] = "random"; cfg3["music_set"] = "undercover"; cfg3["music_root_undercover"] = str(root / "mwx"); pm = sc.Music(cfg3, types.SimpleNamespace(pg=None)); assert not pm.progression
+print("ok 2")

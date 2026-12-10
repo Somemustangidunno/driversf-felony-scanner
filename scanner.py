@@ -391,8 +391,16 @@ class Music:
         self._rearm = False
         chosen = cfg.get("music_set")  # the game the player chose at the start (ask_music_set)
         self.themes = sorted(n for n, (_, s) in found.items() if not chosen or s == chosen)
-        self.heat = 1  # the felony level: which heat tier of a theme that has them
+        self._heat = 1  # the felony level: which heat tier of a theme that has them
         self.theme: str | None = None
+        # Most Wanted's themes (MWTheme1, MWTheme2 ...) are the stages of one pursuit: the felony level picks the theme while the
+        # music set is Most Wanted and no theme is named in the config. Level 1 plays the first theme (no music of its own), level 2 too,
+        # then one theme a level up to the last.
+        self.progression: list[str] = []
+        if chosen == "mostwanted" and cfg.get("theme", "random") == "random":
+            stages = sorted((n for n in self.themes), key=lambda n: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", n.lower())])
+            if len(stages) >= 2:
+                self.progression = stages
         self.state = "idle"
         self.pending: str | None = None
         self.recent: collections.deque = collections.deque(maxlen=6)
@@ -410,7 +418,24 @@ class Music:
         self.queued: tuple[str, Path, object] | None = None  # (state, song, Sound) queued on the channel
         self.sent_volume = -1.0
 
+    @property
+    def heat(self) -> int:
+        return self._heat
+
+    @heat.setter
+    def heat(self, level: int) -> None:
+        self._heat = level
+        if self.progression:  # the theme of the felony level (before the transition song of the new level is picked)
+            theme = self.progression[min(len(self.progression), max(1, level - 1)) - 1]
+            if theme != self.theme:
+                say_log("music theme:", theme, "(felony level", level, ")")
+            self.theme = theme
+
     def choose_theme(self) -> None:
+        if self.progression:
+            self.heat = self._heat
+            say_log("music theme:", self.theme, "(follows the felony level)")
+            return
         want = self.cfg.get("theme", "random")
         self.theme = want if want in self.themes else (random.choice(self.themes) if self.themes else None)
         say_log("music theme:", self.theme)
