@@ -9,7 +9,9 @@ Units dynamically react to what you do in-game [requires felony patches from the
   it may have a midair collision (1.5%, it stays) or go down (0.3%, it leaves), decided when it comes and happening about halfway
   through its stay.
 - **Cross**: Decided Rockport and Palmont weren't good enough for him, so he came to San Francisco. Includes cut beta chatter from Cross.
-- **Music**: Dynamic music depending on what's happening.
+- **Music**: Dynamic music depending on what's happening. Supports Unit Vehicles themes, including themes with one set of songs
+  per heat tier such as Need for Speed Most Wanted 2005 (four tiers and a song for the busting countdown): the tier follows the
+  felony level, levels above the theme's last tier use the last one.
 
 ## What you need
 
@@ -19,9 +21,12 @@ Units dynamically react to what you do in-game [requires felony patches from the
 
 ## Set up
 
-1. Copy `config.example.json` to `config.json` and set `log` (the game's `Driver.log`), `chatter_root` and
-   `music_root`.
-2. Start `run.cmd` (or `python scanner.py`) before or after the game. Turn the game's own radio music off.
+1. Start `run.cmd` (or `python scanner.py`) before or after the game. The first time, a window opens for each thing it needs
+   and asks you to choose it: the game's `Driver.log` (a file), the folder of radio lines and the folder of pursuit music.
+   The choices are saved in `config.json`. For the music you can choose a folder of themes, or one theme folder (such as
+   `nfs most wanted 2005`), and add more than one. `python scanner.py --setup` asks again; `--no-gui` never opens the windows
+   (the paths are then read from `config.json`: `log`, `chatter_root`, and `music_root`, one path or a list).
+2. Turn the game's own radio music off.
 3. Without a mod that prints the extra lines, the scanner still reacts to the lines the game itself prints (felony
    level changes, cops joining, takedowns, busted, wrecked, escaped); the rest, below, needs them.
 
