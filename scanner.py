@@ -75,6 +75,7 @@ DEFAULTS = {
     "chatter_volume": 0.9,
     "music_volume": 0.7,
     "duck_volume": 0.3,
+    "heat_songs_by_level": False,  # Most Wanted's heat songs (t1heat2a ...): True = the song's number is the felony level, False = any of them
     "theme": "random",
     "theme_blacklist": [],
     "garage_patterns": [],
@@ -439,10 +440,10 @@ class Music:
     HEAT_NUMBER = re.compile(r"heat(\d)[a-z]?$")
 
     def _by_level(self, state: str, songs: list[Path]) -> list[Path]:
-        """The heat songs of Most Wanted's themes carry the felony level in their names (t1heat2a: heat 1 to 2, t1heat3b: heat 3 ...):
-        only the songs of the current level play, the nearest number below it (above it, if there is none) when it has none. The other
+        """With "heat_songs_by_level" (off by default: every heat song plays at random) the heat songs of Most Wanted's themes, which carry
+        the felony level in their names (t1heat2a: heat 1 to 2, t1heat3b: heat 3 ...): only the songs of the current level play, the nearest number below it (above it, if there is none) when it has none. The other
         songs of a theme (intro, transition, cooldown, busted, escaped) are not by level: any of them."""
-        if state != "heat":
+        if state != "heat" or not self.cfg.get("heat_songs_by_level", False):
             return songs
         numbered = {}
         for song in songs:

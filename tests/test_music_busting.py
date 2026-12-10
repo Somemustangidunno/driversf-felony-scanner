@@ -32,7 +32,7 @@ for name in ("t1heat2a", "t1heat2b", "t1heat3a", "t1heat4a", "t1heat5a", "t1heat
     touch("mwx", "MWTheme1", "heat", "default", name + ".mp3")
 for name in ("t1heat1a", "t1heat1b"):
     touch("mwx", "MWTheme1", "intro", "default", name + ".mp3")
-cfg3 = {"music_root_mostwanted": str(root / "mwx"), "music_set": "mostwanted", "theme": "random", "duck_volume": 0.3}
+cfg3 = {"music_root_mostwanted": str(root / "mwx"), "music_set": "mostwanted", "theme": "random", "duck_volume": 0.3, "heat_songs_by_level": True}
 pm = sc.Music(cfg3, types.SimpleNamespace(pg=None)); pm.choose_theme()
 def heat_names(level):
     pm.heat = level; return sorted(p.stem for p in pm.songs("heat"))
@@ -41,6 +41,9 @@ assert heat_names(3) == ["t1heat3a"] and heat_names(4) == ["t1heat4a"]
 assert heat_names(5) == ["t1heat5a", "t1heat5b"] and heat_names(6) == ["t1heat6a"]
 pm.heat = 1; assert sorted(p.stem for p in pm.songs("intro")) == ["t1heat1a", "t1heat1b"]   # not by level: any
 touch("uc2", "uctheme9", "intro", "default", "i.mp3"); touch("uc2", "uctheme9", "heat", "default", "pursuit01.mp3"); touch("uc2", "uctheme9", "heat", "default", "pursuit02.mp3")
-um = sc.Music({"music_root_undercover": str(root / "uc2")}, types.SimpleNamespace(pg=None)); um.choose_theme(); um.heat = 5
+um = sc.Music({"music_root_undercover": str(root / "uc2"), "heat_songs_by_level": True}, types.SimpleNamespace(pg=None)); um.choose_theme(); um.heat = 5
 assert len(um.songs("heat")) == 2      # a theme whose songs have no level in their names: all of them
+cfg3["heat_songs_by_level"] = False; pm = sc.Music(cfg3, types.SimpleNamespace(pg=None)); pm.choose_theme(); pm.heat = 4   # off (the default): every heat song
+assert len(pm.songs("heat")) == 7, len(pm.songs("heat"))
+assert sc.DEFAULTS["heat_songs_by_level"] is False
 print("ok 2")

@@ -31,7 +31,7 @@ note: doesn't need to be in the game's folder, can be anywhere
 2. Every time it starts, a small window asks which music to play, NFS Undercover's or NFS Most Wanted's (Undercover is the
    default). The question is skipped when only one of them is set up. `--music undercover` or `--music mostwanted`
    answers it from the command line.
-   Each Most Wanted theme is one of its songs (picked at random at the start, or named with `theme`): its heat songs carry the felony level in their names (`t1heat2a`: levels 1 and 2, `t1heat3a`: level 3 ... `t1heat6a`: level 6) and only the songs of the current level play; its other parts (intro, transition, cooldown, busted, escaped, busting) are picked at random.
+   Each Most Wanted theme is one of its songs (picked at random at the start, or named with `theme`): all of its songs play at random. Its heat songs carry the felony level in their names (`t1heat2a`: levels 1 and 2, `t1heat3a`: level 3 ... `t1heat6a`: level 6): set `"heat_songs_by_level": true` in `config.json` and only the songs of the current level play. Its other parts (intro, transition, cooldown, busted, escaped, busting) are always picked at random.
 3. Turn the game's own radio music off.
 4. Without a mod that prints the extra lines, the scanner still reacts to the lines the game itself prints (felony
    level changes, cops joining, takedowns, busted, wrecked, escaped); the rest, below, needs them.
@@ -47,6 +47,7 @@ Every event and every clip it plays goes to `scanner.log`.
 |---|---|
 | `chatter`, `music` | switch either off |
 | `chatter_volume`, `music_volume`, `duck_volume` | 0 to 1; the music's volume while a line is spoken |
+| `heat_songs_by_level` | `false` (default): every heat song of a theme plays at random; `true`: Most Wanted's heat songs follow the felony level by the number in their names |
 | `theme`, `theme_blacklist` | a theme folder name, or `random`; folders never chosen |
 | `pursuit_chatter_seconds` | time between the unprompted lines of a pursuit (lower: they talk more) |
 | `ambient_cooldown_scale` | how soon the same kind of line may come back (1: the defaults, lower: sooner) |
