@@ -2623,7 +2623,7 @@ def main() -> None:
             time.sleep(0.03)
 
     threading.Thread(target=music_loop, daemon=True).start()
-    say_log("scanner ready;", len(lib.profiles("cop")), "cop voices (widest coverage:", ",".join(c[3:] for c in chatter.wide) + "),", len(music.themes), "music themes,", len(blocked), "lines blocked")
+    say_log("scanner ready;", len(lib.profiles("cop")), "cop voices (widest coverage:", ",".join(c[3:] for c in chatter.wide) + "),", len(music.themes), "pursuit themes,", len(blocked), "lines blocked")
     running, checked = True, 0.0
     source = (l.rstrip("\r\n") for l in open(args.replay, encoding="utf-8", errors="replace")) if args.replay else follow(Path(cfg["log"]))
     for line in source:
