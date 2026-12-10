@@ -2509,8 +2509,18 @@ def load_config(path: str) -> dict:
 # --- asking where things are --------------------------------------------------------------------------------------------
 
 def _chatter_ok(path: str) -> bool:
+    """The folder that holds the voice folders: dispatch and the cop profiles (cop1, cop2 ...)."""
     p = Path(path)
-    return p.is_dir() and any(c.is_dir() for c in p.iterdir())
+    if not p.is_dir():
+        return False
+    names = {c.name.lower() for c in p.iterdir() if c.is_dir()}
+    return "dispatch" in names and any(re.fullmatch(r"cop\d+", n) for n in names)
+
+
+def _themes_inside(path: str) -> bool:
+    """The folder that holds the theme folders (uctheme1 ..., MWTheme1 ...)."""
+    p = Path(path)
+    return p.is_dir() and any(is_theme_dir(c) for c in p.iterdir() if c.is_dir())
 
 
 def setup_paths(config_path: str, cfg: dict, force: bool = False) -> dict:
@@ -2520,13 +2530,13 @@ def setup_paths(config_path: str, cfg: dict, force: bool = False) -> dict:
         ("log", "Driver.log", lambda v: bool(v) and Path(v).is_file(),
          "Select the game's Driver.log (it is in the Driver San Francisco folder, next to Driver.exe; it appears once the game has run)."),
         ("chatter_root", "the radio chatter folder", lambda v: bool(v) and _chatter_ok(v),
-         "Select the folder with the radio lines: the one that holds a folder per voice (cop voices, dispatch, ...), each with folders of mp3s (the Unit Vehicles addon's sound/chatter2/<voice set>)."),
+         "Select the chatter folder: the folder that holds all the voice folders, dispatch, cop1, cop2 ... (and cross, fed1, air ...), as in the Unit Vehicles addon's sound/chatter2/<voice set>."),
     ]
     music = [
         ("music_root_undercover", "NFS Undercover",
-         "Select the NFS Undercover pursuit music: the folder of themes (uctheme1, uctheme2 ... of the Unit Vehicles addon's sound/uvpursuitmusic). Cancel if you do not have it."),
+         "Select the NFS Undercover music folder: the folder that holds the theme folders uctheme1, uctheme2 ... (the Unit Vehicles addon's sound/uvpursuitmusic). Cancel if you do not have it."),
         ("music_root_mostwanted", "NFS Most Wanted",
-         "Select the NFS Most Wanted pursuit music: its theme folder ('nfs most wanted 2005') or the folder that holds it. Cancel if you do not have it."),
+         "Select the NFS Most Wanted music folder: the folder that holds the theme folders MWTheme1, MWTheme2 ... Cancel if you do not have it."),
     ]
     have_music = bool(find_themes(cfg))
     # a music folder is asked for when it was never answered (an empty answer is a skip) and, without --setup, nothing else supplies music
@@ -2561,9 +2571,10 @@ def setup_paths(config_path: str, cfg: dict, force: bool = False) -> dict:
             start = str(Path(current[0]).parent) if current and Path(current[0]).parent.exists() else os.path.expanduser("~")
             messagebox.showinfo("Scanner setup: music", message, parent=root)
             folder = filedialog.askdirectory(parent=root, title=f"Select the {game} pursuit music folder", initialdir=start, mustexist=True)
-            cfg[key] = folder if folder and any(find_themes({key: folder})) else ""  # "" = skipped (not asked again)
+            cfg[key] = folder if folder and _themes_inside(folder) else ""  # "" = skipped (not asked again)
             if folder and not cfg[key]:
-                messagebox.showwarning("Scanner setup", f"No pursuit music theme (a folder with intro and heat folders) was found in {folder}: {game} is skipped.", parent=root)
+                hint = " Choose the folder that holds the theme folders, not a theme folder itself." if is_theme_dir(Path(folder)) else ""
+                messagebox.showwarning("Scanner setup", f"No theme folders (each with intro and heat folders in it, like uctheme1 or MWTheme1) were found in {folder}: {game} is skipped.{hint}", parent=root)
         if not any(cfg.get(k) for _, k in MUSIC_KEYS.items()) and not find_themes(cfg):
             messagebox.showerror("Scanner setup", "No pursuit music folder was chosen. Run the scanner again to choose one.", parent=root)
             sys.exit("no pursuit music")

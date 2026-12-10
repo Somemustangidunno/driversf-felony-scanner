@@ -23,9 +23,8 @@ Units dynamically react to what you do in-game [requires felony patches from the
 note: doesn't need to be in the game's folder, can be anywhere
 
 1. Start `run.cmd` (or `python scanner.py`) before or after the game. The first time, a window opens for each thing it needs
-   and asks you to choose it: the game's `Driver.log` (a file), the folder of radio lines, and a folder for each of the two
-   pursuit musics, NFS Undercover's (the folder of `uctheme*` themes) and NFS Most Wanted's (its `nfs most wanted 2005` folder,
-   or the folder that holds it). Cancel a music window if you don't have that music. The choices are saved in `config.json`
+   and asks you to choose it: the game's `Driver.log` (a file), the chatter folder (the folder that holds `dispatch`, `cop1`, `cop2` ... and the other voice folders), and a folder for each of the two
+   pursuit musics, NFS Undercover's (the folder that holds `uctheme1`, `uctheme2` ...) and NFS Most Wanted's (the folder that holds `MWTheme1`, `MWTheme2` ...). Cancel a music window if you don't have that music. The choices are saved in `config.json`
    (`log`, `chatter_root`, `music_root_undercover`, `music_root_mostwanted`; a path or a list of paths).
    `python scanner.py --setup` asks again; `--no-gui` never opens the windows.
 2. Every time it starts, a small window asks which music to play, NFS Undercover's or NFS Most Wanted's (Undercover is the
