@@ -365,23 +365,37 @@ class Music:
     channel before the current one ends, which starts it the moment it ends (no pause), and a new state starts at once on the
     other channel while the old song fades out in 0.12 s."""
 
+    # state -> the folders under the theme: <category>[/<heat tier>]/[high|low]. A theme either has one set of songs per category
+    # ("heat/default", "cooldown/default/high") or one per heat tier ("heat/1" ... "heat/4": Need for Speed Most Wanted's themes), and
+    # then the tier is the felony level, or the nearest tier the theme has. "busting" (the song while the arrest countdown runs) is
+    # optional: a theme without it keeps playing what it was.
     FOLDERS = {
-        "intro": "intro/default",
-        "heat": "heat/default",
-        "transition": "transition/default",
-        "cooldown_high": "cooldown/default/high",
-        "cooldown_low": "cooldown/default/low",
-        "busted": "busted/default",
-        "escaped": "escaped/default",
+        "intro": ("intro",),
+        "heat": ("heat",),
+        "transition": ("transition",),
+        "cooldown_high": ("cooldown", "high"),
+        "cooldown_low": ("cooldown", "low"),
+        "busted": ("busted",),
+        "escaped": ("escaped",),
+        "busting": ("busting",),
     }
-    LOOPING = ("heat", "cooldown_high")
+    LOOPING = ("heat", "cooldown_high", "busting")
     NEXT = {"intro": "heat", "transition": "heat", "cooldown_low": "idle", "busted": "idle", "escaped": "idle"}
 
     def __init__(self, cfg: dict, audio: Audio):
         self.cfg, self.audio = cfg, audio
-        self.root = Path(cfg["music_root"])
         blocked = set(cfg.get("theme_blacklist", []))
-        self.themes = sorted(p.name for p in self.root.iterdir() if p.is_dir() and p.name not in blocked) if self.root.is_dir() else []
+        self.theme_dirs: dict[str, Path] = {}
+        for root in as_list(cfg.get("music_root")):  # a folder of themes, or a theme folder itself
+            root = Path(root)
+            if is_theme_dir(root):
+                self.theme_dirs.setdefault(root.name, root)
+            elif root.is_dir():
+                for sub in sorted(root.iterdir()):
+                    if sub.is_dir() and sub.name not in blocked:
+                        self.theme_dirs.setdefault(sub.name, sub)
+        self.themes = sorted(n for n in self.theme_dirs if n not in blocked)
+        self.heat = 1  # the felony level: which heat tier of a theme that has them
         self.theme: str | None = None
         self.state = "idle"
         self.pending: str | None = None
@@ -408,11 +422,26 @@ class Music:
     def songs(self, state: str) -> list[Path]:
         if not self.theme:
             return []
-        d = self.root / self.theme / self.FOLDERS[state]
+        category, *rest = self.FOLDERS[state]
+        base = self.theme_dirs[self.theme] / category
         try:
-            return sorted(p for p in d.iterdir() if p.suffix.lower() in AUDIO)
+            tiers = sorted((int(p.name), p) for p in base.iterdir() if p.is_dir() and p.name.isdigit())
         except OSError:
             return []
+        want = max(1, self.heat)
+        # "default" first, then the tiers: the felony level's own, else the nearest (the lower one first)
+        folders = [base / "default"] + [p for _, p in sorted(tiers, key=lambda tp: (abs(tp[0] - want), tp[0]))]
+        for folder in folders:
+            try:
+                found = sorted(p for p in folder.joinpath(*rest).iterdir() if p.suffix.lower() in AUDIO)
+            except OSError:
+                continue
+            if found:
+                return found
+        return []
+
+    def has(self, state: str) -> bool:
+        return bool(self.songs(state))
 
     def go(self, state: str) -> None:
         with self.lock:
@@ -1427,6 +1456,7 @@ class Director:
             self.on_pursuit_start()
         old, self.heat = self.heat, n
         self.chatter.heat = n
+        self.music.heat = max(1, n)  # (before the transition song is picked: its tier)
         began = self._begin()  # (the music then is the intro)
         if self.intro_at and not began:  # spotted: the intro was waiting for the sequence, the felony level ends the wait
             self.intro_at = 0.0
@@ -1961,9 +1991,12 @@ class Director:
         self.touch(horn)
         self.say("busting", 8, [Step("self", action, model=horn)], prio=P_BULLHORN if horn else P_IMPORTANT, age=4, interrupt=True, label="busted in a few seconds",
                  unit=horn)
+        if self.music.has("busting"):  # a theme with a busting song (Most Wanted's) plays it while the countdown runs
+            self.want_music("busting")
 
     def on_busting_stopped(self):
-        pass
+        if (self.music.pending or self.music.state) == "busting":
+            self.want_music("heat")
 
     SPOTTED_SECONDS = 6.0  # the slow-motion sequence that opens a chase (the game does not report it as a cutscene)
 
@@ -2342,10 +2375,93 @@ def follow(path: Path):
             yield raw.rstrip(b"\r").decode("utf-8", "replace")
 
 
+def as_list(value) -> list:
+    return [] if not value else value if isinstance(value, list) else [value]
+
+
+MUSIC_CATEGORIES = ("intro", "heat", "transition", "cooldown", "busted", "escaped")
+
+
+def is_theme_dir(path: Path) -> bool:
+    """A Unit Vehicles pursuit-music theme folder: it holds the heat and intro folders itself."""
+    return path.is_dir() and (path / "heat").is_dir() and (path / "intro").is_dir()
+
+
 def load_config(path: str) -> dict:
-    if not Path(path).exists():
-        sys.exit(f"no {path}: copy config.example.json to config.json and set the paths in it")
-    cfg = {**DEFAULTS, **json.loads(Path(path).read_text(encoding="utf-8"))}
+    config = Path(path)
+    saved = json.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
+    return {**DEFAULTS, **saved}
+
+
+# --- asking where things are --------------------------------------------------------------------------------------------
+
+def _chatter_ok(path: str) -> bool:
+    p = Path(path)
+    return p.is_dir() and any(c.is_dir() for c in p.iterdir())
+
+
+def _music_ok(paths) -> bool:
+    for path in as_list(paths):
+        p = Path(path)
+        if is_theme_dir(p) or (p.is_dir() and any(is_theme_dir(c) for c in p.iterdir() if c.is_dir())):
+            return True
+    return False
+
+
+def setup_paths(config_path: str, cfg: dict, force: bool = False) -> dict:
+    """Open a file or folder window for each thing the scanner needs that the config does not name (or that is not there): the
+    game's Driver.log, the folder of the radio lines, the pursuit music. What is chosen is saved in the config file."""
+    needs = [
+        ("log", "Driver.log", lambda v: bool(v) and Path(v).is_file(),
+         "Select the game's Driver.log (it is in the Driver San Francisco folder, next to Driver.exe; it appears once the game has run)."),
+        ("chatter_root", "the radio chatter folder", lambda v: bool(v) and _chatter_ok(v),
+         "Select the folder with the radio lines: the one that holds a folder per voice (cop voices, dispatch, ...), each with folders of mp3s (the Unit Vehicles addon's sound/chatter2/<voice set>)."),
+        ("music_root", "the pursuit music folder", _music_ok,
+         "Select the pursuit music: a folder of themes (the Unit Vehicles addon's sound/uvpursuitmusic) or one theme folder (one with intro, heat and cooldown folders in it, like 'nfs most wanted 2005')."),
+    ]
+    todo = [n for n in needs if force or not n[2](cfg.get(n[0]))]
+    if not todo:
+        return cfg
+    try:
+        import tkinter
+        from tkinter import filedialog, messagebox
+    except ImportError:
+        sys.exit("The scanner needs to know where " + ", ".join(n[1] for n in todo) + " are: set " + ", ".join(n[0] for n in todo) + " in " + config_path)
+    root = tkinter.Tk()
+    root.withdraw()
+    root.attributes("-topmost", True)
+    try:
+        for step, (key, what, ok, message) in enumerate(todo, 1):
+            current = as_list(cfg.get(key))
+            start = str(Path(current[0]).parent) if current and Path(current[0]).parent.exists() else os.path.expanduser("~")
+            messagebox.showinfo(f"Scanner setup {step} of {len(todo)}", message, parent=root)
+            if key == "log":
+                chosen = filedialog.askopenfilename(parent=root, title="Select Driver.log", initialdir=start,
+                                                    filetypes=[("Driver.log", "*.log"), ("All files", "*.*")])
+                cfg[key] = chosen
+            elif key == "chatter_root":
+                cfg[key] = filedialog.askdirectory(parent=root, title="Select the radio chatter folder", initialdir=start, mustexist=True)
+            else:
+                folders = []
+                while True:
+                    folder = filedialog.askdirectory(parent=root, title="Select the pursuit music folder", initialdir=start, mustexist=True)
+                    if not folder:
+                        break
+                    folders.append(folder)
+                    start = str(Path(folder).parent)
+                    if not messagebox.askyesno("Scanner setup", "Add another music folder (for example one more theme)?", parent=root):
+                        break
+                cfg[key] = folders[0] if len(folders) == 1 else folders
+            if not ok(cfg.get(key)):
+                messagebox.showerror("Scanner setup", f"No usable {what} was chosen. Run the scanner again to choose it.", parent=root)
+                sys.exit(f"{what} not set")
+    finally:
+        root.destroy()
+    saved = json.loads(Path(config_path).read_text(encoding="utf-8")) if Path(config_path).exists() else {}
+    for key, *_ in needs:
+        saved[key] = cfg[key]
+    Path(config_path).write_text(json.dumps(saved, indent=2, ensure_ascii=False) + chr(10), encoding="utf-8")
+    say_log("setup saved to", config_path)
     return cfg
 
 
@@ -2356,9 +2472,13 @@ def main() -> None:
     ap.add_argument("--dry-run", action="store_true", help="print what would play, no sound")
     ap.add_argument("--replay", help="feed this log file instead of following the live one")
     ap.add_argument("--speed", type=float, default=1.0, help="clock factor for --replay")
+    ap.add_argument("--setup", action="store_true", help="choose the Driver.log, the chatter folder and the music folder again")
+    ap.add_argument("--no-gui", action="store_true", help="never open the file selection windows (the paths are in the config)")
     args = ap.parse_args()
     cfg = load_config(args.config)
     SPEED, DRY = args.speed, args.dry_run
+    if not (args.dry_run or args.replay or args.no_gui):
+        cfg = setup_paths(args.config, cfg, force=args.setup)
     garage = [re.compile(p) for p in cfg.get("garage_patterns", [])]
     blocked = load_blocked(cfg, Path(args.config).resolve().parent)
     lib = Library(cfg["chatter_root"], blocked, load_tags(cfg, Path(args.config).resolve().parent))

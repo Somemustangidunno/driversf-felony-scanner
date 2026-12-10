@@ -1,7 +1,7 @@
 {
-  "log": "C:/Games/Driver San Francisco/Driver.log",
-  "chatter_root": "C:/path/to/chatter2/originalUV",
-  "music_root": "C:/path/to/uvpursuitmusic",
+  "log": "",
+  "chatter_root": "",
+  "music_root": "",
   "chatter_volume": 0.9,
   "music_volume": 0.7,
   "duck_volume": 0.3,
