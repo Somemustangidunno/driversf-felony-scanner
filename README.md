@@ -3,7 +3,7 @@
 Police-scanner radio chatter and pursuit music for **Driver: San Francisco**, played by a small program that reads the
 game's `Driver.log`. It runs next to the game and mixes over its sound; it changes nothing in the game itself.
 
-- **Chatter**: Features freeroam chatter, pursuit chatter and search chatter. Features dispatch and 12 police profiles with 2 additional ones for federal units [felony 5+]
+- **Chatter**: Features freeroam chatter, pursuit chatter and search chatter totalling to roughly 20000 lines of chatter. Features dispatch and 12 police profiles with 2 additional ones for federal units [felony 5+]
 Units dynamically react to what you do in-game [requires felony patches from the main mod to fully work]
 - **Helicopter**: Chatter only, but increases vision radius of any unit that spawns during the time it's active. During felony level 3 up it has a 1 in 3 chance every 2 minutes to be requested (can be refused), stays 2 to 3 minutes (5 to 6 from level 5 / 6), talks, and leaves; once per level;
   it may have a midair collision (1.5%, it stays) or go down (0.3%, it leaves), decided when it comes and happening about halfway
