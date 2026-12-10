@@ -27,16 +27,20 @@ m = make("mw"); m.go("busting"); step(); m.current_end = 0; step(); assert m.sta
 m = make("mw"); m.go("busting"); step(); m.go("escaped"); step(); assert m.state == "escaped"                  # the pursuit ends: not held
 assert abs(make("mw")._duck_volume() - 0.45) < 1e-9 and make("uc")._duck_volume() == 0.3
 print("ok")
-# Most Wanted's themes follow the felony level: levels 1 and 2 the first theme, then one theme a level up to the last
-for n in (1, 2, 3, 4):
-    for cat in ("heat", "intro"):
-        touch("mwx", f"MWTheme{n}", cat, "default", f"{n}.mp3")
+# Most Wanted's heat songs carry the felony level in their names: t1heat2a (levels 1-2), t1heat3a (3), ... ; the other parts are not by level
+for name in ("t1heat2a", "t1heat2b", "t1heat3a", "t1heat4a", "t1heat5a", "t1heat5b", "t1heat6a"):
+    touch("mwx", "MWTheme1", "heat", "default", name + ".mp3")
+for name in ("t1heat1a", "t1heat1b"):
+    touch("mwx", "MWTheme1", "intro", "default", name + ".mp3")
 cfg3 = {"music_root_mostwanted": str(root / "mwx"), "music_set": "mostwanted", "theme": "random", "duck_volume": 0.3}
 pm = sc.Music(cfg3, types.SimpleNamespace(pg=None)); pm.choose_theme()
-want = {1: "MWTheme1", 2: "MWTheme1", 3: "MWTheme2", 4: "MWTheme3", 5: "MWTheme4", 6: "MWTheme4"}
-for level, theme in want.items():
-    pm.heat = level; assert pm.theme == theme, (level, pm.theme)
-assert [p.name for p in pm.songs("heat")] == ["4.mp3"]
-cfg3["theme"] = "MWTheme3"; pm = sc.Music(cfg3, types.SimpleNamespace(pg=None)); pm.choose_theme(); pm.heat = 6; assert pm.theme == "MWTheme3"   # a named theme stays
-cfg3["theme"] = "random"; cfg3["music_set"] = "undercover"; cfg3["music_root_undercover"] = str(root / "mwx"); pm = sc.Music(cfg3, types.SimpleNamespace(pg=None)); assert not pm.progression
+def heat_names(level):
+    pm.heat = level; return sorted(p.stem for p in pm.songs("heat"))
+assert heat_names(1) == ["t1heat2a", "t1heat2b"] and heat_names(2) == ["t1heat2a", "t1heat2b"]
+assert heat_names(3) == ["t1heat3a"] and heat_names(4) == ["t1heat4a"]
+assert heat_names(5) == ["t1heat5a", "t1heat5b"] and heat_names(6) == ["t1heat6a"]
+pm.heat = 1; assert sorted(p.stem for p in pm.songs("intro")) == ["t1heat1a", "t1heat1b"]   # not by level: any
+touch("uc2", "uctheme9", "intro", "default", "i.mp3"); touch("uc2", "uctheme9", "heat", "default", "pursuit01.mp3"); touch("uc2", "uctheme9", "heat", "default", "pursuit02.mp3")
+um = sc.Music({"music_root_undercover": str(root / "uc2")}, types.SimpleNamespace(pg=None)); um.choose_theme(); um.heat = 5
+assert len(um.songs("heat")) == 2      # a theme whose songs have no level in their names: all of them
 print("ok 2")

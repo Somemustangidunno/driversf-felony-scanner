@@ -391,16 +391,8 @@ class Music:
         self._rearm = False
         chosen = cfg.get("music_set")  # the game the player chose at the start (ask_music_set)
         self.themes = sorted(n for n, (_, s) in found.items() if not chosen or s == chosen)
-        self._heat = 1  # the felony level: which heat tier of a theme that has them
+        self.heat = 1  # the felony level: which heat tier of a theme that has them, which of its heat songs
         self.theme: str | None = None
-        # Most Wanted's themes (MWTheme1, MWTheme2 ...) are the stages of one pursuit: the felony level picks the theme while the
-        # music set is Most Wanted and no theme is named in the config. Level 1 plays the first theme (no music of its own), level 2 too,
-        # then one theme a level up to the last.
-        self.progression: list[str] = []
-        if chosen == "mostwanted" and cfg.get("theme", "random") == "random":
-            stages = sorted((n for n in self.themes), key=lambda n: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", n.lower())])
-            if len(stages) >= 2:
-                self.progression = stages
         self.state = "idle"
         self.pending: str | None = None
         self.recent: collections.deque = collections.deque(maxlen=6)
@@ -418,24 +410,7 @@ class Music:
         self.queued: tuple[str, Path, object] | None = None  # (state, song, Sound) queued on the channel
         self.sent_volume = -1.0
 
-    @property
-    def heat(self) -> int:
-        return self._heat
-
-    @heat.setter
-    def heat(self, level: int) -> None:
-        self._heat = level
-        if self.progression:  # the theme of the felony level (before the transition song of the new level is picked)
-            theme = self.progression[min(len(self.progression), max(1, level - 1)) - 1]
-            if theme != self.theme:
-                say_log("music theme:", theme, "(felony level", level, ")")
-            self.theme = theme
-
     def choose_theme(self) -> None:
-        if self.progression:
-            self.heat = self._heat
-            say_log("music theme:", self.theme, "(follows the felony level)")
-            return
         want = self.cfg.get("theme", "random")
         self.theme = want if want in self.themes else (random.choice(self.themes) if self.themes else None)
         say_log("music theme:", self.theme)
@@ -458,8 +433,28 @@ class Music:
             except OSError:
                 continue
             if found:
-                return found
+                return self._by_level(state, found)
         return []
+
+    HEAT_NUMBER = re.compile(r"heat(\d)[a-z]?$")
+
+    def _by_level(self, state: str, songs: list[Path]) -> list[Path]:
+        """The heat songs of Most Wanted's themes carry the felony level in their names (t1heat2a: heat 1 to 2, t1heat3b: heat 3 ...):
+        only the songs of the current level play, the nearest number below it (above it, if there is none) when it has none. The other
+        songs of a theme (intro, transition, cooldown, busted, escaped) are not by level: any of them."""
+        if state != "heat":
+            return songs
+        numbered = {}
+        for song in songs:
+            m = self.HEAT_NUMBER.search(song.stem.lower())
+            if m:
+                numbered.setdefault(int(m.group(1)), []).append(song)
+        if len(numbered) < 2:
+            return songs
+        want = max(min(numbered), self.heat)  # (heat 2's songs are for levels 1 and 2)
+        below = [n for n in numbered if n <= want]
+        use = max(below) if below else min(numbered)
+        return numbered[use]
 
     def has(self, state: str) -> bool:
         return bool(self.songs(state))
