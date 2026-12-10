@@ -19,13 +19,14 @@ Units dynamically react to what you do in-game [requires felony patches from the
 - Driver: San Francisco 1.04 with a mod that writes the event lines (below).
 - **The audio**: https://drive.google.com/drive/folders/1zpk3kVD_fDocmh8OF8OXI-4jKsqZYZ20?usp=sharing
 
-## Set up
+## Set up 
+note: doesn't need to be in the game's folder, can be anywhere
 
 1. Start `run.cmd` (or `python scanner.py`) before or after the game. The first time, a window opens for each thing it needs
    and asks you to choose it: the game's `Driver.log` (a file), the folder of radio lines and the folder of pursuit music.
    The choices are saved in `config.json`. For the music you can choose a folder of themes, or one theme folder (such as
    `nfs most wanted 2005`), and add more than one. `python scanner.py --setup` asks again; `--no-gui` never opens the windows
-   (the paths are then read from `config.json`: `log`, `chatter_root`, and `music_root`, one path or a list).
+   (the paths are then read from `config.json`: `log`, `chatter_root`, and `music_root`, one path or a list). 
 2. Turn the game's own radio music off.
 3. Without a mod that prints the extra lines, the scanner still reacts to the lines the game itself prints (felony
    level changes, cops joining, takedowns, busted, wrecked, escaped); the rest, below, needs them.
