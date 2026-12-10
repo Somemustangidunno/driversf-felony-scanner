@@ -384,9 +384,10 @@ class Music:
 
     def __init__(self, cfg: dict, audio: Audio):
         self.cfg, self.audio = cfg, audio
-        self.theme_dirs = find_themes(cfg)
-        group = MUSIC_SETS.get(cfg.get("music_set") or "")  # the game the player chose at the start (ask_music_set)
-        self.themes = sorted(n for n in self.theme_dirs if not group or group[1](n))
+        found = find_themes(cfg)
+        self.theme_dirs = {name: path for name, (path, _) in found.items()}
+        chosen = cfg.get("music_set")  # the game the player chose at the start (ask_music_set)
+        self.themes = sorted(n for n, (_, s) in found.items() if not chosen or s == chosen)
         self.heat = 1  # the felony level: which heat tier of a theme that has them
         self.theme: str | None = None
         self.state = "idle"
@@ -2381,25 +2382,34 @@ MUSIC_SETS = {
 }
 
 
-def find_themes(cfg: dict) -> dict[str, Path]:
-    """name -> folder of every pursuit music theme under music_root (a folder of themes, or a theme folder itself), minus the
-    blacklisted ones."""
+# The folders of the music sets: each a folder of themes, or a theme folder itself. "music_root" (a folder, or a list of them, of
+# themes of either game: the game is told by the theme's name) is still read.
+MUSIC_KEYS = {"undercover": "music_root_undercover", "mostwanted": "music_root_mostwanted"}
+
+
+def find_themes(cfg: dict) -> dict[str, tuple[Path, str | None]]:
+    """name -> (folder, music set or None) of every pursuit music theme in the music folders, minus the blacklisted ones."""
     blocked = set(cfg.get("theme_blacklist", []))
-    found: dict[str, Path] = {}
-    for root in as_list(cfg.get("music_root")):
+    found: dict[str, tuple[Path, str | None]] = {}
+
+    def scan(root, music_set):
         root = Path(root)
-        if is_theme_dir(root):
-            found.setdefault(root.name, root)
-        elif root.is_dir():
-            for sub in sorted(root.iterdir()):
-                if sub.is_dir() and is_theme_dir(sub):
-                    found.setdefault(sub.name, sub)
-    return {n: p for n, p in found.items() if n not in blocked}
+        subs = [root] if is_theme_dir(root) else [s for s in sorted(root.iterdir()) if s.is_dir() and is_theme_dir(s)] if root.is_dir() else []
+        for sub in subs:
+            if sub.name not in blocked:
+                found.setdefault(sub.name, (sub, music_set or next((k for k, (_, belongs) in MUSIC_SETS.items() if belongs(sub.name)), None)))
+
+    for music_set, key in MUSIC_KEYS.items():
+        for root in as_list(cfg.get(key)):
+            scan(root, music_set)
+    for root in as_list(cfg.get("music_root")):
+        scan(root, None)
+    return found
 
 
 def available_music_sets(cfg: dict) -> list[str]:
-    names = list(find_themes(cfg))
-    return [key for key, (_, belongs) in MUSIC_SETS.items() if any(belongs(n) for n in names)]
+    sets = {s for _, s in find_themes(cfg).values()}
+    return [key for key in MUSIC_SETS if key in sets]
 
 
 def ask_music_set(config_path: str, cfg: dict, chosen: str | None = None) -> dict:
@@ -2468,14 +2478,6 @@ def _chatter_ok(path: str) -> bool:
     return p.is_dir() and any(c.is_dir() for c in p.iterdir())
 
 
-def _music_ok(paths) -> bool:
-    for path in as_list(paths):
-        p = Path(path)
-        if is_theme_dir(p) or (p.is_dir() and any(is_theme_dir(c) for c in p.iterdir() if c.is_dir())):
-            return True
-    return False
-
-
 def setup_paths(config_path: str, cfg: dict, force: bool = False) -> dict:
     """Open a file or folder window for each thing the scanner needs that the config does not name (or that is not there): the
     game's Driver.log, the folder of the radio lines, the pursuit music. What is chosen is saved in the config file."""
@@ -2484,17 +2486,24 @@ def setup_paths(config_path: str, cfg: dict, force: bool = False) -> dict:
          "Select the game's Driver.log (it is in the Driver San Francisco folder, next to Driver.exe; it appears once the game has run)."),
         ("chatter_root", "the radio chatter folder", lambda v: bool(v) and _chatter_ok(v),
          "Select the folder with the radio lines: the one that holds a folder per voice (cop voices, dispatch, ...), each with folders of mp3s (the Unit Vehicles addon's sound/chatter2/<voice set>)."),
-        ("music_root", "the pursuit music folder", _music_ok,
-         "Select the pursuit music: a folder of themes (the Unit Vehicles addon's sound/uvpursuitmusic) or one theme folder (one with intro, heat and cooldown folders in it, like 'nfs most wanted 2005')."),
     ]
+    music = [
+        ("music_root_undercover", "NFS Undercover",
+         "Select the NFS Undercover pursuit music: the folder of themes (uctheme1, uctheme2 ... of the Unit Vehicles addon's sound/uvpursuitmusic). Cancel if you do not have it."),
+        ("music_root_mostwanted", "NFS Most Wanted",
+         "Select the NFS Most Wanted pursuit music: its theme folder ('nfs most wanted 2005') or the folder that holds it. Cancel if you do not have it."),
+    ]
+    have_music = bool(find_themes(cfg))
+    # a music folder is asked for when it was never answered (an empty answer is a skip) and, without --setup, nothing else supplies music
+    ask_music = [m for m in music if force or (m[0] not in cfg and not (have_music and not force))]
     todo = [n for n in needs if force or not n[2](cfg.get(n[0]))]
-    if not todo:
+    if not todo and not ask_music:
         return cfg
     try:
         import tkinter
         from tkinter import filedialog, messagebox
     except ImportError:
-        sys.exit("The scanner needs to know where " + ", ".join(n[1] for n in todo) + " are: set " + ", ".join(n[0] for n in todo) + " in " + config_path)
+        sys.exit("The scanner needs to know where " + ", ".join(n[1] for n in todo) + " are: set " + ", ".join(n[0] for n in todo + music) + " in " + config_path)
     root = tkinter.Tk()
     root.withdraw()
     root.attributes("-topmost", True)
@@ -2509,24 +2518,26 @@ def setup_paths(config_path: str, cfg: dict, force: bool = False) -> dict:
                 cfg[key] = chosen
             elif key == "chatter_root":
                 cfg[key] = filedialog.askdirectory(parent=root, title="Select the radio chatter folder", initialdir=start, mustexist=True)
-            else:
-                folders = []
-                while True:
-                    folder = filedialog.askdirectory(parent=root, title="Select the pursuit music folder", initialdir=start, mustexist=True)
-                    if not folder:
-                        break
-                    folders.append(folder)
-                    start = str(Path(folder).parent)
-                    if not messagebox.askyesno("Scanner setup", "Add another music folder (for example one more theme)?", parent=root):
-                        break
-                cfg[key] = folders[0] if len(folders) == 1 else folders
             if not ok(cfg.get(key)):
                 messagebox.showerror("Scanner setup", f"No usable {what} was chosen. Run the scanner again to choose it.", parent=root)
                 sys.exit(f"{what} not set")
+        for key, game, message in ask_music:
+            current = as_list(cfg.get(key))
+            start = str(Path(current[0]).parent) if current and Path(current[0]).parent.exists() else os.path.expanduser("~")
+            messagebox.showinfo("Scanner setup: music", message, parent=root)
+            folder = filedialog.askdirectory(parent=root, title=f"Select the {game} pursuit music folder", initialdir=start, mustexist=True)
+            cfg[key] = folder if folder and any(find_themes({key: folder})) else ""  # "" = skipped (not asked again)
+            if folder and not cfg[key]:
+                messagebox.showwarning("Scanner setup", f"No pursuit music theme (a folder with intro and heat folders) was found in {folder}: {game} is skipped.", parent=root)
+        if not any(cfg.get(k) for _, k in MUSIC_KEYS.items()) and not find_themes(cfg):
+            messagebox.showerror("Scanner setup", "No pursuit music folder was chosen. Run the scanner again to choose one.", parent=root)
+            sys.exit("no pursuit music")
     finally:
         root.destroy()
     saved = json.loads(Path(config_path).read_text(encoding="utf-8")) if Path(config_path).exists() else {}
     for key, *_ in needs:
+        saved[key] = cfg[key]
+    for key, *_ in ask_music:
         saved[key] = cfg[key]
     Path(config_path).write_text(json.dumps(saved, indent=2, ensure_ascii=False) + chr(10), encoding="utf-8")
     say_log("setup saved to", config_path)

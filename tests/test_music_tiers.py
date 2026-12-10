@@ -29,3 +29,13 @@ m.theme = "plain"; assert names("heat") == ["pursuit.mp3"] and not m.has("bustin
 one = sc.Music({"music_root": str(root / "mw"), "theme": "random"}, types.SimpleNamespace(pg=None))  # the theme folder itself
 assert one.themes == ["mw"], one.themes
 print("ok")
+# one folder per game: the game is the key's, not the theme name's
+other = Path(tempfile.mkdtemp())
+(other / "weirdname" / "heat" / "default").mkdir(parents=True); (other / "weirdname" / "intro" / "default").mkdir(parents=True)
+cfg2 = {"music_root_undercover": str(other), "music_root_mostwanted": str(root / "mw"), "theme": "random"}
+assert sc.available_music_sets(cfg2) == ["undercover", "mostwanted"], sc.available_music_sets(cfg2)
+cfg2["music_set"] = "mostwanted"; assert sc.Music(cfg2, types.SimpleNamespace(pg=None)).themes == ["mw"]
+cfg2["music_set"] = "undercover"; assert sc.Music(cfg2, types.SimpleNamespace(pg=None)).themes == ["weirdname"]
+assert sc.available_music_sets({"music_root_mostwanted": str(root / "mw")}) == ["mostwanted"]
+assert sc.ask_music_set("x.json", {"music_root_mostwanted": str(root / "mw")})["music_set"] is None   # one set only: no question
+print("ok 2")

@@ -1,7 +1,6 @@
 {
   "log": "",
   "chatter_root": "",
-  "music_root": "",
   "chatter_volume": 0.9,
   "music_volume": 0.7,
   "duck_volume": 0.3,
@@ -24,5 +23,7 @@
     4,
     8
   ],
-  "ambient_cooldown_scale": 0.6
+  "ambient_cooldown_scale": 0.6,
+  "music_root_undercover": "",
+  "music_root_mostwanted": ""
 }
