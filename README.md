@@ -16,7 +16,7 @@ Units dynamically react to what you do in-game [requires felony patches from the
 
 - Windows, Python 3.10 or newer, and `pip install -r requirements.txt` (pygame).
 - Driver: San Francisco 1.04 with a mod that writes the event lines (below).
-- **The audio**: https://drive.google.com/drive/folders/1zpk3kVD_fDocmh8OF8OXI-4jKsqZYZ20?usp=sharing
+- **The audio**: https://drive.google.com/drive/folders/1S295wQ7VMO5pyJ6BZaLWRdvf5_b4hnDd?usp=sharing
 
 ## Set up 
 note: doesn't need to be in the game's folder, can be anywhere
