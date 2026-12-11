@@ -2,6 +2,7 @@
 
 Police-scanner radio chatter and pursuit music for **Driver: San Francisco**, played by a small program that reads the
 game's `Driver.log`. It runs next to the game and mixes over its sound; it changes nothing in the game itself.
+
 AI Assisted
 
 - **Chatter**: Features freeroam chatter, pursuit chatter and search chatter totalling to roughly 20000 lines of chatter. Features dispatch and 12 police profiles with 2 additional ones for federal units [felony 5+]
