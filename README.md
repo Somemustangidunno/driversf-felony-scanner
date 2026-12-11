@@ -26,12 +26,12 @@ note: doesn't need to be in the game's folder, can be anywhere
    pursuit musics, NFS Undercover's (the folder that holds `uctheme1`, `uctheme2` ...) and NFS Most Wanted's (the folder that holds `MWTheme1`, `MWTheme2` ...). Cancel a music window if you don't have that music. The choices are saved in `config.json`
    (`log`, `chatter_root`, `music_root_undercover`, `music_root_mostwanted`; a path or a list of paths).
    `python scanner.py --setup` asks again; `--no-gui` never opens the windows.
-2. Every time it starts, a small window asks which music to play, NFS Undercover's or NFS Most Wanted's (Undercover is the
-   default). The question is skipped when only one of them is set up. `--music undercover` or `--music mostwanted`
+2. Every time it starts, a small window asks which music to play, NFS Undercover or NFS Most Wanted.
+   The question is skipped when only one of them is set up. `--music undercover` or `--music mostwanted`
    answers it from the command line.
    Each Most Wanted theme is one of its songs (picked at random at the start, or named with `theme`): all of its songs play at random. Its heat songs carry the felony level in their names (`t1heat2a`: levels 1 and 2, `t1heat3a`: level 3 ... `t1heat6a`: level 6): set `"heat_songs_by_level": true` in `config.json` and only the songs of the current level play. Its other parts (intro, transition, cooldown, busted, escaped, busting) are always picked at random.
-3. Turn the game's own radio music off.
-4. Without a mod that prints the extra lines, the scanner still reacts to the lines the game itself prints (felony
+4. Turn the game's own radio music off.
+5. Without a mod that prints the extra lines, the scanner still reacts to the lines the game itself prints (felony
    level changes, cops joining, takedowns, busted, wrecked, escaped); the rest, below, needs them.
 
 With the Felony Rework patches an escape in a damaged car is not complete until the car is repaired (the game prints `[Scanner] repair needed` before the escape and `[Scanner] repaired` after): the cooldown music goes on, dispatch says nothing, and the cooldown song loops, and the "lost" lines and the escaped music play once the car is repaired (or swapped; a mission just stops the music) (`samples/repair-escape.log` shows it).
@@ -73,7 +73,7 @@ damage=.. chasers=.. nearest=.. heading=.. rb=.. cut=..` every 1.5 s of a pursui
 
 - Directly based on [Unit Vehicles](https://steamcommunity.com/sharedfiles/filedetails/?id=3656102216)
 - No vehicle-description lines (the recordings cover too few cars).
-- Not done: lines for cop-mission pursuits (you as the cop), a garage-entry signal, a compass for the "heading north" lines.
+- Not done: lines for cop-mission pursuits (you as the cop), a garage-entry signal, heading north / south / west / east lines implementation
 
 ## Licence and credits
 
