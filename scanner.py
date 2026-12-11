@@ -971,7 +971,7 @@ class Chatter:
             self.jam_open = False
         elif step.voice != "dispatch" and (now() < self.jam_until or (self.jam_open and now() < self.jam_until + JAM_GRACE)):
             # comms down: only static; the units stay on it until dispatch has said they are back
-            return [c for c in (self.lib.pick("misc", "chirpgeneric"), self.lib.pick("misc", "static"), self.lib.pick("misc", "radiooff")) if c], None
+            return [c for c in (self.lib.pick("misc", "static"), self.lib.pick("misc", "radiooff")) if c], None  # (no key-up chirp before static: it is lost in it and sounds like a delay)
         line = voice = None
         if step.prefer:
             for voice in self.candidates(step, used):
@@ -999,7 +999,7 @@ class Chatter:
         if line is None:
             return [], None
         clips = []
-        chirp = None if step.under else self.lib.pick("misc", "chirpgeneric")
+        chirp = None if step.under or step.pre == "static" else self.lib.pick("misc", "chirpgeneric")  # a line that opens with static has no chirp before it: it is lost in the static and only sounds like a delay
         if chirp:
             clips.append(chirp)
         pre_name = "emergency" if step.action in ALERT_ACTIONS else step.pre  # these lines always come with the emergency tone
