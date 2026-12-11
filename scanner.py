@@ -2284,14 +2284,14 @@ class Director:
             self.jam_end_said = True
             self.chatter.enqueue([Step("dispatch", "dispatchjammerend")], P_BULLHORN, 20, "comms back")
         if (self.in_pursuit and self.searching or self.repair_pending and not self.in_pursuit) and t >= self.next_losing_update:
-            self.next_losing_update = t + random.uniform(20, 35)
+            self.next_losing_update = t + random.uniform(14, 26)  # (was 20 to 35) the updates while he is lost or the car waits for its repair
             self.say("losingupdate", 15, [Step("dispatch", "losingupdate")], prio=P_AMBIENT, label="losing update")
         if self.in_pursuit and self.begun and not self.searching and t >= self.next_ambient \
                 and not self.chatter.queue and not self.chatter.busy:
             lo, hi = self.cfg["pursuit_chatter_seconds"]
             self.next_ambient = t + random.uniform(lo, hi) * (0.75 if self.heat >= 4 else 1.0)
             self._ambient()
-        if not self.in_pursuit and self.in_world and game_running and t >= self.next_idle and t >= self.quiet_until \
+        if not self.in_pursuit and not self.repair_pending and self.in_world and game_running and t >= self.next_idle and t >= self.quiet_until \
                 and not self.chatter.queue and not self.chatter.busy:
             self.next_idle = t + random.uniform(*self.cfg["idle_chatter_seconds"])
             self._idle()
@@ -2307,8 +2307,8 @@ class Director:
         if near:
             pool += [
                 (3, "amb_close", 30, [Step("self", "closetoenemy" if st["chasers"] >= 2 else "bullhorn/closetoenemy", model=st.get("near"))], "cop close to the suspect"),
-                (2, "amb_aggr", 40, [Step("self", "aggressive"), Step("other", "acknowledgegeneral")], "cops move in"),
-                (1, "amb_pass", 40, [Step("self", "passive"), Step("other", "acknowledgegeneral")], "cops hold back"),
+                (3, "amb_aggr", 40, [Step("self", "aggressive"), Step("other", "acknowledgegeneral")], "cops move in"),
+                (2, "amb_pass", 40, [Step("self", "passive"), Step("other", "acknowledgegeneral")], "cops hold back"),
             ]
         if far:
             if self.backup_asked is None:
