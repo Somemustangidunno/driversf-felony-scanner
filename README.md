@@ -44,6 +44,7 @@ Every event and every clip it plays goes to `scanner.log`.
 |---|---|
 | `chatter`, `music` | switch either off |
 | `chatter_volume`, `music_volume`, `duck_volume` | 0 to 1; the music's volume while a line is spoken |
+| `duck_volume_mostwanted` | the same for Most Wanted's themes (they are mastered about 2 dB quieter than Undercover's); default `duck_volume` + 0.3 |
 | `heat_songs_by_level` | `false` (default): every heat song of a theme plays at random; `true`: Most Wanted's heat songs follow the felony level by the number in their names |
 | `theme`, `theme_blacklist` | a theme folder name, or `random`; folders never chosen |
 | `pursuit_chatter_seconds` | time between the unprompted lines of a pursuit (lower: they talk more) |

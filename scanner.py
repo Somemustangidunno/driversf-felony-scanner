@@ -522,7 +522,7 @@ class Music:
     def _duck_volume(self) -> float:
         """The music's level while a line is spoken: Most Wanted's themes a little louder than the others."""
         if self.theme_sets.get(self.theme or "") == "mostwanted":
-            return self.cfg.get("duck_volume_mostwanted", min(1.0, self.cfg["duck_volume"] + 0.15))
+            return self.cfg.get("duck_volume_mostwanted", min(1.0, self.cfg["duck_volume"] + 0.3))
         return self.cfg["duck_volume"]
 
     def _volume(self) -> float:
