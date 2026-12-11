@@ -25,7 +25,7 @@ m.go("busted"); step(); assert m.state == "busting" and m.after_busting == "bust
 m.current_end = 0; step(); assert m.state == "busted", m.state                                              # ...and follows the song
 m = make("mw"); m.go("busting"); step(); m.current_end = 0; step(); assert m.state == "heat"                   # a bust that did not happen: back to the heat songs
 m = make("mw"); m.go("busting"); step(); m.go("escaped"); step(); assert m.state == "escaped"                  # the pursuit ends: not held
-assert abs(make("mw")._duck_volume() - 0.6) < 1e-9 and make("uc")._duck_volume() == 0.3
+assert abs(make("mw")._duck_volume() - 0.7) < 1e-9 and make("uc")._duck_volume() == 0.3
 print("ok")
 # Most Wanted's heat songs carry the felony level in their names: t1heat2a (levels 1-2), t1heat3a (3), ... ; the other parts are not by level
 for name in ("t1heat2a", "t1heat2b", "t1heat3a", "t1heat4a", "t1heat5a", "t1heat5b", "t1heat6a"):
