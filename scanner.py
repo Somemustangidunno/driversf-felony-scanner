@@ -381,6 +381,7 @@ class Music:
         "busting": ("busting",),
     }
     LOOPING = ("heat", "cooldown_high")
+    JOINED = ("intro", "transition")  # played as one sound with the pursuit song that follows them (_start)
     NEXT = {"intro": "heat", "transition": "heat", "cooldown_low": "idle", "busted": "idle", "escaped": "idle"}
 
     def __init__(self, cfg: dict, audio: Audio):
@@ -410,6 +411,7 @@ class Music:
         self.playing: tuple[str, Path] | None = None  # (state, song) now playing
         self.queued: tuple[str, Path, object] | None = None  # (state, song, Sound) queued on the channel
         self.sent_volume = -1.0
+        self.joined: tuple[float, str, Path] | None = None  # (when, state, song): the song joined behind an intro, playing from then (_start)
 
     def choose_theme(self) -> None:
         want = self.cfg.get("theme", "random")
@@ -555,6 +557,7 @@ class Music:
     def _start(self, state: str) -> None:
         self.state = state
         self.queued = None
+        self.joined = None
         if state != "busting":
             self.after_busting = None
         if state == "idle":
@@ -576,9 +579,19 @@ class Music:
         new = self.channels[self.chan]
         self.sent_volume = self._volume()
         new.set_volume(self.sent_volume)
-        new.play(self._sound(song))
+        snd = self._sound(song)
+        follow = self._pick(self.NEXT.get(state, "idle"), song) if state in self.JOINED else None
+        if follow is not None:
+            # The intro and the pursuit song after it as one sound: queued, the next song starts when the mixer gets to it, and
+            # in the game it came 0.22 s late (an NFS Rivals intro, 2026-12-15: a gap before the beat). The state becomes the
+            # pursuit song's when the intro has played (tick), and the song after that is queued then.
+            first = snd.get_length()
+            snd = self.audio.pg.mixer.Sound(buffer=snd.get_raw() + self._sound(follow).get_raw())
+            self.joined = (now() + first, self.NEXT[state], follow)
+        new.play(snd)
         self._retire(old_index, 120)
-        self._queue_next()
+        if self.joined is None:
+            self._queue_next()
 
     def _retire(self, index: int, ms: int) -> None:
         """Fade a channel out for good. The song queued on it would start the moment the fade ends (a pursuit song playing
@@ -614,7 +627,7 @@ class Music:
         self.queued = (nxt, follow, snd)
 
     def _stop(self) -> None:
-        self.playing, self.queued = None, None
+        self.playing, self.queued, self.joined = None, None, None
         if not DRY:
             for i in (0, 1):
                 self._retire(i, 600)
@@ -645,6 +658,13 @@ class Music:
                 self._queue_next()
         if want is not None:
             self._start(want)
+        elif self.joined is not None and now() >= self.joined[0]:  # the intro is over: the pursuit song joined behind it plays
+            _, state, song = self.joined
+            self.joined = None
+            self.state, self.playing = state, (state, song)
+            self.recent.append(song)
+            say_log("music:", state, "-", song.name, "(joined)")
+            self._queue_next()
         elif DRY:
             if self.state != "idle" and now() >= self.current_end:
                 self._start(self._next_state(self.state))
