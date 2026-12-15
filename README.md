@@ -22,15 +22,20 @@ Units dynamically react to what you do in-game [requires felony patches from the
 note: doesn't need to be in the game's folder, can be anywhere
 
 1. Start `run.cmd` (or `python scanner.py`) before or after the game. The first time, a window opens for each thing it needs
-   and asks you to choose it: the game's `Driver.log` (a file), the chatter folder (the folder that holds `dispatch`, `cop1`, `cop2` ... and the other voice folders), and a folder for each of the two
-   pursuit musics, NFS Undercover's (the folder that holds `uctheme1`, `uctheme2` ...) and NFS Most Wanted's (the folder that holds `MWTheme1`, `MWTheme2` ...). Cancel a music window if you don't have that music. The choices are saved in `config.json`
-   (`log`, `chatter_root`, `music_root_undercover`, `music_root_mostwanted`; a path or a list of paths).
+   and asks you to choose it: the game's `Driver.log` (a file), the chatter folder (the folder that holds `dispatch`, `cop1`, `cop2` ... and the other voice folders), and a folder for each
+   pursuit music: NFS Undercover's (the folder that holds `uctheme1`, `uctheme2` ...), NFS Most Wanted's (`MWTheme1`, `MWTheme2` ...), NFS Rivals' (`Rivals`) and NFS Heat's (`nfsheatday` and `nfsheatnight`: the
+   Unit Vehicles themes' `sound/uvpursuitmusic` folders). Cancel a music window if you don't have that music. The choices are saved in `config.json`
+   (`log`, `chatter_root`, `music_root_undercover`, `music_root_mostwanted`, `music_root_rivals`, `music_root_heat`; a path or a list of paths).
    `python scanner.py --setup` asks again; `--no-gui` never opens the windows.
-2. Every time it starts, a small window asks which music to play: NFS Undercover, NFS Most Wanted (the ones that are set up)
-   or no music. A second window then asks whether to play the police radio chatter. So you can have music without chatter,
-   chatter without music, or both. Each window starts on your last answer. `--music undercover|mostwanted|off` and
+2. Every time it starts, a small window asks which music to play: NFS Undercover, NFS Most Wanted, NFS Rivals, NFS Heat (day)
+   or NFS Heat (night) (the ones that are set up), or no music. A second window then asks whether to play the police radio chatter. So you can have music without chatter,
+   chatter without music, or both. Each window starts on your last answer. `--music undercover|mostwanted|rivals|heatday|heatnight|off` and
    `--chatter on|off` answer them from the command line. Music is optional at setup: cancel the music folder windows for
    chatter only.
+   NFS Rivals' heat songs follow the felony level: `intensity_01` at levels 1 and 2, `intensity_02` at 3 and 4, `intensity_03` at 5 and 6.
+   NFS Heat's pursuit and escape songs have a folder per level (`heat/1` ... `heat/6`, `escaped/1` ... `escaped/6`; its `default` folders are level 6:
+   rename them to `6`). A part a theme does not have is skipped: NFS Heat has no intro (the pursuit song starts at once) and no cooldown
+   (the pursuit song goes on while they search for you).
    Each Most Wanted theme is one of its songs (picked at random at the start, or named with `theme`): all of its songs play at random. Its heat songs carry the felony level in their names (`t1heat2a`: levels 1 and 2, `t1heat3a`: level 3 ... `t1heat6a`: level 6): set `"heat_songs_by_level": true` in `config.json` and only the songs of the current level play. Its other parts (intro, transition, cooldown, busted, escaped, busting) are always picked at random.
 4. Turn the game's own radio music off.
 5. Without a mod that prints the extra lines, the scanner still reacts to the lines the game itself prints (felony

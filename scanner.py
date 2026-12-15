@@ -439,7 +439,22 @@ class Music:
 
     HEAT_NUMBER = re.compile(r"heat(\d)[a-z]?$")
 
+    INTENSITY = re.compile(r"intensity_0*(\d)")
+
     def _by_level(self, state: str, songs: list[Path]) -> list[Path]:
+        if state == "heat":
+            intensity = {}
+            for song in songs:
+                m = self.INTENSITY.search(song.stem.lower())
+                if m:
+                    intensity.setdefault(int(m.group(1)), []).append(song)
+            if intensity:
+                # NFS Rivals: intensity 1 for felony levels 1 and 2, 2 for 3 and 4, 3 for 5 and 6 (the nearest the theme has)
+                want = (max(1, self.heat) + 1) // 2
+                return intensity[min(intensity, key=lambda n: (abs(n - want), n))]
+        return self._by_heat_number(state, songs)
+
+    def _by_heat_number(self, state: str, songs: list[Path]) -> list[Path]:
         """With "heat_songs_by_level" (off by default: every heat song plays at random) the heat songs of Most Wanted's themes, which carry
         the felony level in their names (t1heat2a: heat 1 to 2, t1heat3b: heat 3 ...): only the songs of the current level play, the nearest number below it (above it, if there is none) when it has none. The other
         songs of a theme (intro, transition, cooldown, busted, escaped) are not by level: any of them."""
@@ -460,7 +475,15 @@ class Music:
     def has(self, state: str) -> bool:
         return bool(self.songs(state))
 
+    # A part the theme does not have: what plays instead (None: what is playing goes on). NFS Heat's themes have no intro and no
+    # cooldown, NFS Rivals' no transition of its own.
+    MISSING = {"intro": "heat", "transition": "heat", "cooldown_high": None, "cooldown_low": None, "busting": None}
+
     def go(self, state: str) -> None:
+        if state in self.MISSING and self.theme and not self.has(state):
+            state = self.MISSING[state]
+            if state is None:
+                return
         with self.lock:
             current = self.pending or self.state
             # what already plays is not started again (a new song of the same state, the pursuit song dropped for another), and the
@@ -2421,12 +2444,21 @@ MUSIC_CATEGORIES = ("intro", "heat", "transition", "cooldown", "busted", "escape
 MUSIC_SETS = {
     "undercover": ("NFS Undercover", lambda name: name.lower().startswith("uctheme")),
     "mostwanted": ("NFS Most Wanted", lambda name: "most wanted" in name.lower()),
+    "rivals": ("NFS Rivals", lambda name: name.lower().startswith("rivals")),
+    "heatday": ("NFS Heat (day)", lambda name: "heatday" in name.lower()),
+    "heatnight": ("NFS Heat (night)", lambda name: "heatnight" in name.lower()),
 }
 
 
 # The folders of the music sets: each a folder of themes, or a theme folder itself. "music_root" (a folder, or a list of them, of
 # themes of either game: the game is told by the theme's name) is still read.
-MUSIC_KEYS = {"undercover": "music_root_undercover", "mostwanted": "music_root_mostwanted"}
+# NFS Heat's folder holds both of its sets (nfsheatday, nfsheatnight): their names tell them apart.
+MUSIC_KEYS = {
+    "undercover": "music_root_undercover",
+    "mostwanted": "music_root_mostwanted",
+    "rivals": "music_root_rivals",
+    "heat": "music_root_heat",
+}
 
 
 def find_themes(cfg: dict) -> dict[str, tuple[Path, str | None]]:
@@ -2439,7 +2471,8 @@ def find_themes(cfg: dict) -> dict[str, tuple[Path, str | None]]:
         subs = [root] if is_theme_dir(root) else [s for s in sorted(root.iterdir()) if s.is_dir() and is_theme_dir(s)] if root.is_dir() else []
         for sub in subs:
             if sub.name not in blocked:
-                found.setdefault(sub.name, (sub, music_set or next((k for k, (_, belongs) in MUSIC_SETS.items() if belongs(sub.name)), None)))
+                named = next((k for k, (_, belongs) in MUSIC_SETS.items() if belongs(sub.name)), None)
+                found.setdefault(sub.name, (sub, music_set if music_set in MUSIC_SETS else named))
 
     for music_set, key in MUSIC_KEYS.items():
         for root in as_list(cfg.get(key)):
@@ -2531,8 +2564,9 @@ def ask_chatter(config_path: str, cfg: dict, chosen: str | None = None) -> dict:
 
 
 def is_theme_dir(path: Path) -> bool:
-    """A Unit Vehicles pursuit-music theme folder: it holds the heat and intro folders itself."""
-    return path.is_dir() and (path / "heat").is_dir() and (path / "intro").is_dir()
+    """A Unit Vehicles pursuit-music theme folder: it holds the heat folder itself (the other parts are optional: NFS Heat's
+    themes have no intro and no cooldown)."""
+    return path.is_dir() and (path / "heat").is_dir()
 
 
 def load_config(path: str) -> dict:
@@ -2572,6 +2606,10 @@ def setup_paths(config_path: str, cfg: dict, force: bool = False) -> dict:
          "Select the NFS Undercover music folder: the folder that holds the theme folders uctheme1, uctheme2 ... (the Unit Vehicles addon's sound/uvpursuitmusic). Cancel if you do not have it."),
         ("music_root_mostwanted", "NFS Most Wanted",
          "Select the NFS Most Wanted music folder: the folder that holds the theme folders MWTheme1, MWTheme2 ... Cancel if you do not have it."),
+        ("music_root_rivals", "NFS Rivals",
+         "Select the NFS Rivals music folder: the folder that holds the theme folder Rivals (the Unit Vehicles NFS Rivals theme's sound/uvpursuitmusic). Cancel if you do not have it."),
+        ("music_root_heat", "NFS Heat",
+         "Select the NFS Heat music folder: the folder that holds the theme folders nfsheatday and nfsheatnight (the Unit Vehicles NFS Heat theme's sound/uvpursuitmusic). Cancel if you do not have it."),
     ]
     have_music = bool(find_themes(cfg))
     # a music folder is asked for when it was never answered (an empty answer is a skip) and, without --setup, nothing else supplies music

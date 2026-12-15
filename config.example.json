@@ -25,5 +25,7 @@
   ],
   "ambient_cooldown_scale": 0.6,
   "music_root_undercover": "",
-  "music_root_mostwanted": ""
+  "music_root_mostwanted": "",
+  "music_root_rivals": "",
+  "music_root_heat": ""
 }
