@@ -2452,7 +2452,7 @@ MUSIC_SETS = {
 
 # The folders of the music sets: each a folder of themes, or a theme folder itself. "music_root" (a folder, or a list of them, of
 # themes of either game: the game is told by the theme's name) is still read.
-# NFS Heat's folder holds both of its sets (nfsheatday, nfsheatnight): their names tell them apart.
+# NFS Heat's folder holds both of its sets (HeatDay, HeatNight; nfsheatday, nfsheatnight in the Unit Vehicles download): their names tell them apart.
 MUSIC_KEYS = {
     "undercover": "music_root_undercover",
     "mostwanted": "music_root_mostwanted",
@@ -2609,7 +2609,7 @@ def setup_paths(config_path: str, cfg: dict, force: bool = False) -> dict:
         ("music_root_rivals", "NFS Rivals",
          "Select the NFS Rivals music folder: the folder that holds the theme folder Rivals (the Unit Vehicles NFS Rivals theme's sound/uvpursuitmusic). Cancel if you do not have it."),
         ("music_root_heat", "NFS Heat",
-         "Select the NFS Heat music folder: the folder that holds the theme folders nfsheatday and nfsheatnight (the Unit Vehicles NFS Heat theme's sound/uvpursuitmusic). Cancel if you do not have it."),
+         "Select the NFS Heat music folder: the folder that holds the theme folders HeatDay and HeatNight (nfsheatday and nfsheatnight as the Unit Vehicles theme comes; the Vehicles NFS Heat theme's sound/uvpursuitmusic). Cancel if you do not have it."),
     ]
     have_music = bool(find_themes(cfg))
     # a music folder is asked for when it was never answered (an empty answer is a skip) and, without --setup, nothing else supplies music

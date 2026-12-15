@@ -23,7 +23,7 @@ note: doesn't need to be in the game's folder, can be anywhere
 
 1. Start `run.cmd` (or `python scanner.py`) before or after the game. The first time, a window opens for each thing it needs
    and asks you to choose it: the game's `Driver.log` (a file), the chatter folder (the folder that holds `dispatch`, `cop1`, `cop2` ... and the other voice folders), and a folder for each
-   pursuit music: NFS Undercover's (the folder that holds `uctheme1`, `uctheme2` ...), NFS Most Wanted's (`MWTheme1`, `MWTheme2` ...), NFS Rivals' (`Rivals`) and NFS Heat's (`nfsheatday` and `nfsheatnight`: the
+   pursuit music: NFS Undercover's (the folder that holds `uctheme1`, `uctheme2` ...), NFS Most Wanted's (`MWTheme1`, `MWTheme2` ...), NFS Rivals' (`Rivals`) and NFS Heat's (`HeatDay` and `HeatNight`, or `nfsheatday` and `nfsheatnight` as the download has them: the
    Unit Vehicles themes' `sound/uvpursuitmusic` folders). Cancel a music window if you don't have that music. The choices are saved in `config.json`
    (`log`, `chatter_root`, `music_root_undercover`, `music_root_mostwanted`, `music_root_rivals`, `music_root_heat`; a path or a list of paths).
    `python scanner.py --setup` asks again; `--no-gui` never opens the windows.
