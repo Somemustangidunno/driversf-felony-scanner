@@ -502,8 +502,13 @@ class Music:
     # cooldown, NFS Rivals' no transition of its own.
     MISSING = {"intro": "heat", "transition": "heat", "cooldown_high": None, "cooldown_low": None, "busting": None}
 
+    def _real(self, state: str) -> bool:
+        """Whether the theme has songs for `state` that are music: NFS Heat's transition is one silence.mp3 (a 0.24 s pause, then the
+        new level's song), so it counts as none."""
+        return any(not s.stem.lower().startswith("silence") for s in self.songs(state))
+
     def go(self, state: str) -> None:
-        if state in self.MISSING and self.theme and not self.has(state):
+        if state in self.MISSING and self.theme and not self._real(state):
             state = self.MISSING[state]
             if state is None:
                 return
@@ -512,7 +517,10 @@ class Music:
             # what already plays is not started again (a new song of the same state, the pursuit song dropped for another), and the
             # pursuit song follows an intro or a transition by itself
             if state == current and (state in self.LOOPING or state == "transition"):
-                return
+                # a theme without a transition (NFS Heat, NFS Rivals): a new felony level whose songs are not the one playing (heat/3,
+                # intensity_02 ...) starts one of them now, else that song played on, up to 2.5 minutes of the old level's music
+                if not (state == "heat" and self.playing and self.playing[0] == "heat" and self.playing[1] not in self.songs("heat")):
+                    return
             if state == "heat" and current in ("intro", "transition"):
                 return
             if current == "busting" and state not in ("escaped", "idle"):
@@ -601,11 +609,15 @@ class Music:
         fresh = [s for s in songs if s not in self.recent and s != avoid] or [s for s in songs if s != avoid] or songs
         return random.choice(fresh) if fresh else None
 
+    # How much louder than duck_volume a music set stays while a line is spoken ("duck_volume_<set>" in the config sets its own level):
+    # Most Wanted's themes are mastered about 3 dB quieter than the others; NFS Heat's kept a little louder (the player's wish).
+    DUCK_EXTRA = {"mostwanted": 0.4, "heatday": 0.15, "heatnight": 0.15}
+
     def _duck_volume(self) -> float:
-        """The music's level while a line is spoken: Most Wanted's themes a little louder than the others."""
-        if self.theme_sets.get(self.theme or "") == "mostwanted":
-            return self.cfg.get("duck_volume_mostwanted", min(1.0, self.cfg["duck_volume"] + 0.4))
-        return self.cfg["duck_volume"]
+        """The music's level while a line is spoken (a share of music_volume)."""
+        music_set = self.theme_sets.get(self.theme or "")
+        default = self.cfg["duck_volume"] + self.DUCK_EXTRA.get(music_set, 0.0)
+        return self.cfg.get(f"duck_volume_{music_set}", min(1.0, default)) if music_set else self.cfg["duck_volume"]
 
     def _volume(self) -> float:
         return self.cfg["music_volume"] * self.level
