@@ -53,7 +53,8 @@ Every event and every clip it plays goes to `scanner.log`.
 |---|---|
 | `chatter`, `music` | switch either off (the start-up windows set them each time; `music_set_last`, `chatter_last`: their last answers) |
 | `chatter_volume`, `music_volume`, `duck_volume` | 0 to 1; the music's volume while a line is spoken |
-| `duck_volume_mostwanted`, `duck_volume_heatday`, `duck_volume_heatnight` (`duck_volume_<set>`) | a music set's own level while a line is spoken; defaults: `duck_volume` + 0.4 for Most Wanted (mastered about 3 dB quieter), + 0.15 for NFS Heat, `duck_volume` for the others |
+| `duck_volume_mostwanted`, `duck_volume_heatday`, `duck_volume_heatnight` (`duck_volume_<set>`) | a music set's own level while a line is spoken; defaults: `duck_volume` + 0.4 for Most Wanted (mastered about 3 dB quieter), + 0.05 for NFS Heat, `duck_volume` for the others |
+| `music_volume_heatday`, `music_volume_heatnight` (`music_volume_<set>`) | a music set's own volume when no line is spoken; default 0.9 for NFS Heat, `music_volume` for the others |
 | `heat_songs_by_level` | `false` (default): every heat song of a theme plays at random; `true`: Most Wanted's heat songs follow the felony level by the number in their names |
 | `theme`, `theme_blacklist` | a theme folder name, or `random`; folders never chosen |
 | `pursuit_chatter_seconds` | time between the unprompted lines of a pursuit (lower: they talk more) |

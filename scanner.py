@@ -610,8 +610,11 @@ class Music:
         return random.choice(fresh) if fresh else None
 
     # How much louder than duck_volume a music set stays while a line is spoken ("duck_volume_<set>" in the config sets its own level):
-    # Most Wanted's themes are mastered about 3 dB quieter than the others; NFS Heat's kept a little louder (the player's wish).
-    DUCK_EXTRA = {"mostwanted": 0.4, "heatday": 0.15, "heatnight": 0.15}
+    # Most Wanted's themes are mastered about 3 dB quieter than the others; NFS Heat's kept a little louder (the player's wish: 0.9 x
+    # 0.35 = 0.315 of full volume under a line, what 0.7 x 0.45 was before its own music volume).
+    DUCK_EXTRA = {"mostwanted": 0.4, "heatday": 0.05, "heatnight": 0.05}
+    # A music set's own volume when no line is spoken ("music_volume_<set>" in the config), else music_volume.
+    MUSIC_VOLUME = {"heatday": 0.9, "heatnight": 0.9}
 
     def _duck_volume(self) -> float:
         """The music's level while a line is spoken (a share of music_volume)."""
@@ -620,7 +623,9 @@ class Music:
         return self.cfg.get(f"duck_volume_{music_set}", min(1.0, default)) if music_set else self.cfg["duck_volume"]
 
     def _volume(self) -> float:
-        return self.cfg["music_volume"] * self.level
+        music_set = self.theme_sets.get(self.theme or "")
+        volume = self.cfg.get(f"music_volume_{music_set}", self.MUSIC_VOLUME.get(music_set, self.cfg["music_volume"]))
+        return volume * self.level
 
     # -- starting and queueing
     def _start(self, state: str) -> None:
