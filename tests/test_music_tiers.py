@@ -37,5 +37,10 @@ assert sc.available_music_sets(cfg2) == ["undercover", "mostwanted"], sc.availab
 cfg2["music_set"] = "mostwanted"; assert sc.Music(cfg2, types.SimpleNamespace(pg=None)).themes == ["mw"]
 cfg2["music_set"] = "undercover"; assert sc.Music(cfg2, types.SimpleNamespace(pg=None)).themes == ["weirdname"]
 assert sc.available_music_sets({"music_root_mostwanted": str(root / "mw")}) == ["mostwanted"]
-assert sc.ask_music_set("x.json", {"music_root_mostwanted": str(root / "mw")})["music_set"] is None   # one set only: no question
+one_set = {"music_root_mostwanted": str(root / "mw")}
+assert sc.ask_music_set("x.json", dict(one_set), "mostwanted")["music_set"] == "mostwanted"   # --music answers: no window
+off = sc.ask_music_set("x.json", dict(one_set), "off")
+assert off["music"] is False and off["music_set"] is None
+assert sc.ask_music_set("x.json", {})["music_set"] is None   # no themes: no question
+assert sc.ask_chatter("x.json", {}, "off")["chatter"] is False and sc.ask_chatter("x.json", {}, "on")["chatter"] is True
 print("ok 2")

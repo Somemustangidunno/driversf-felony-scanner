@@ -26,9 +26,11 @@ note: doesn't need to be in the game's folder, can be anywhere
    pursuit musics, NFS Undercover's (the folder that holds `uctheme1`, `uctheme2` ...) and NFS Most Wanted's (the folder that holds `MWTheme1`, `MWTheme2` ...). Cancel a music window if you don't have that music. The choices are saved in `config.json`
    (`log`, `chatter_root`, `music_root_undercover`, `music_root_mostwanted`; a path or a list of paths).
    `python scanner.py --setup` asks again; `--no-gui` never opens the windows.
-2. Every time it starts, a small window asks which music to play, NFS Undercover or NFS Most Wanted.
-   The question is skipped when only one of them is set up. `--music undercover` or `--music mostwanted`
-   answers it from the command line.
+2. Every time it starts, a small window asks which music to play: NFS Undercover, NFS Most Wanted (the ones that are set up)
+   or no music. A second window then asks whether to play the police radio chatter. So you can have music without chatter,
+   chatter without music, or both. Each window starts on your last answer. `--music undercover|mostwanted|off` and
+   `--chatter on|off` answer them from the command line. Music is optional at setup: cancel the music folder windows for
+   chatter only.
    Each Most Wanted theme is one of its songs (picked at random at the start, or named with `theme`): all of its songs play at random. Its heat songs carry the felony level in their names (`t1heat2a`: levels 1 and 2, `t1heat3a`: level 3 ... `t1heat6a`: level 6): set `"heat_songs_by_level": true` in `config.json` and only the songs of the current level play. Its other parts (intro, transition, cooldown, busted, escaped, busting) are always picked at random.
 4. Turn the game's own radio music off.
 5. Without a mod that prints the extra lines, the scanner still reacts to the lines the game itself prints (felony
@@ -43,7 +45,7 @@ Every event and every clip it plays goes to `scanner.log`.
 
 | Key | |
 |---|---|
-| `chatter`, `music` | switch either off |
+| `chatter`, `music` | switch either off (the start-up windows set them each time; `music_set_last`, `chatter_last`: their last answers) |
 | `chatter_volume`, `music_volume`, `duck_volume` | 0 to 1; the music's volume while a line is spoken |
 | `duck_volume_mostwanted` | the same for Most Wanted's themes (they are mastered about 2 dB quieter than Undercover's); default `duck_volume` + 0.4 |
 | `heat_songs_by_level` | `false` (default): every heat song of a theme plays at random; `true`: Most Wanted's heat songs follow the felony level by the number in their names |

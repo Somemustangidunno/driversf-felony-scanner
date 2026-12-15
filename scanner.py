@@ -391,7 +391,7 @@ class Music:
         self.after_busting: str | None = None  # the state that follows the busting song once it has played out (busted)
         self._rearm = False
         chosen = cfg.get("music_set")  # the game the player chose at the start (ask_music_set)
-        self.themes = sorted(n for n, (_, s) in found.items() if not chosen or s == chosen)
+        self.themes = sorted(n for n, (_, s) in found.items() if not chosen or s == chosen) if cfg.get("music", True) else []  # (no music: none)
         self.heat = 1  # the felony level: which heat tier of a theme that has them, which of its heat songs
         self.theme: str | None = None
         self.state = "idle"
@@ -2454,31 +2454,22 @@ def available_music_sets(cfg: dict) -> list[str]:
     return [key for key in MUSIC_SETS if key in sets]
 
 
-def ask_music_set(config_path: str, cfg: dict, chosen: str | None = None) -> dict:
-    """At every start: a window asks which music to play, NFS Undercover's or NFS Most Wanted's. Skipped when the themes of only
-    one of them (or neither) are there. `chosen` (--music) answers without a window. The answer is kept as the next default."""
-    available = available_music_sets(cfg)
-    if len(available) < 2:
-        cfg["music_set"] = None
-        return cfg
-    if chosen in available:
-        cfg["music_set"] = chosen
-        return cfg
-    default = "undercover" if "undercover" in available else available[0]
-    answer = default
+def _choose(title: str, question: str, options: list[tuple[str, str]], default: str) -> str:
+    """A small window with one radio button per (value, label) of `options` and a Start button; `default` when there is no
+    window (no tkinter, no display) or it is closed."""
     try:
         import tkinter
         root = tkinter.Tk()
-    except Exception:  # no tkinter or no display: the last choice stands
-        cfg["music_set"] = default
-        return cfg
-    root.title("Pursuit music")
+    except Exception:
+        return default
+    answer = default
+    root.title(title)
     root.attributes("-topmost", True)
     root.resizable(False, False)
     pick = tkinter.StringVar(value=default)
-    tkinter.Label(root, text="Which pursuit music do you want?", padx=24, pady=12).pack()
-    for key in available:
-        tkinter.Radiobutton(root, text=MUSIC_SETS[key][0], variable=pick, value=key, padx=24, anchor="w").pack(fill="x")
+    tkinter.Label(root, text=question, padx=24, pady=12).pack()
+    for value, label in options:
+        tkinter.Radiobutton(root, text=label, variable=pick, value=value, padx=24, anchor="w").pack(fill="x")
 
     def done():
         nonlocal answer
@@ -2491,7 +2482,51 @@ def ask_music_set(config_path: str, cfg: dict, chosen: str | None = None) -> dic
     root.update_idletasks()
     root.geometry(f"+{(root.winfo_screenwidth() - root.winfo_width()) // 2}+{(root.winfo_screenheight() - root.winfo_height()) // 3}")
     root.mainloop()
-    cfg["music_set"] = answer
+    return answer
+
+
+def _remember(config_path: str, key: str, value) -> None:
+    """Keep a start-up answer in the config file as the next start's default."""
+    config = Path(config_path)
+    try:
+        saved = json.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
+        saved[key] = value
+        config.write_text(json.dumps(saved, indent=2, ensure_ascii=False) + chr(10), encoding="utf-8")
+    except (OSError, ValueError) as error:
+        say_log("could not save", key, "to", config_path, "-", error)
+
+
+def ask_music_set(config_path: str, cfg: dict, chosen: str | None = None) -> dict:
+    """At every start: a window asks which music to play, NFS Undercover's, NFS Most Wanted's (the sets whose themes are there)
+    or none ("off"). `chosen` (--music) answers without a window. The answer is kept as the next default (music_set_last)."""
+    available = available_music_sets(cfg)
+    if chosen is None:
+        if not available:  # no themes: nothing to ask
+            cfg["music_set"] = None
+            return cfg
+        last = cfg.get("music_set_last")
+        default = last if last in (*available, "off") else "undercover" if "undercover" in available else available[0]
+        options = [(key, MUSIC_SETS[key][0]) for key in available] + [("off", "No music")]
+        chosen = _choose("Pursuit music", "Which pursuit music do you want?", options, default)
+        _remember(config_path, "music_set_last", chosen)
+    cfg["music"] = chosen != "off"
+    cfg["music_set"] = chosen if chosen in available else None
+    if not cfg["music"]:
+        say_log("music: off")
+    return cfg
+
+
+def ask_chatter(config_path: str, cfg: dict, chosen: str | None = None) -> dict:
+    """At every start, after the music: a window asks whether to play the police radio chatter. `chosen` (--chatter on/off)
+    answers without a window. The answer is kept as the next default (chatter_last)."""
+    if chosen is None:
+        last = cfg.get("chatter_last")
+        default = last if last in ("on", "off") else "on" if cfg.get("chatter", True) else "off"
+        chosen = _choose("Police radio", "Do you want the police radio chatter?", [("on", "Chatter"), ("off", "No chatter")], default)
+        _remember(config_path, "chatter_last", chosen)
+    cfg["chatter"] = chosen == "on"
+    if not cfg["chatter"]:
+        say_log("chatter: off")
     return cfg
 
 
@@ -2576,8 +2611,7 @@ def setup_paths(config_path: str, cfg: dict, force: bool = False) -> dict:
                 hint = " Choose the folder that holds the theme folders, not a theme folder itself." if is_theme_dir(Path(folder)) else ""
                 messagebox.showwarning("Scanner setup", f"No theme folders (each with intro and heat folders in it, like uctheme1 or MWTheme1) were found in {folder}: {game} is skipped.{hint}", parent=root)
         if not any(cfg.get(k) for _, k in MUSIC_KEYS.items()) and not find_themes(cfg):
-            messagebox.showerror("Scanner setup", "No pursuit music folder was chosen. Run the scanner again to choose one.", parent=root)
-            sys.exit("no pursuit music")
+            messagebox.showinfo("Scanner setup", "No pursuit music folder was chosen: the scanner plays the chatter only. Run it with --setup to choose one later.", parent=root)
     finally:
         root.destroy()
     saved = json.loads(Path(config_path).read_text(encoding="utf-8")) if Path(config_path).exists() else {}
@@ -2599,7 +2633,8 @@ def main() -> None:
     ap.add_argument("--speed", type=float, default=1.0, help="clock factor for --replay")
     ap.add_argument("--setup", action="store_true", help="choose the Driver.log, the chatter folder and the music folder again")
     ap.add_argument("--no-gui", action="store_true", help="never open the file selection windows (the paths are in the config)")
-    ap.add_argument("--music", choices=sorted(MUSIC_SETS), help="play this game's music (no question asked at the start)")
+    ap.add_argument("--music", choices=[*sorted(MUSIC_SETS), "off"], help="play this game's music, or none (no question asked at the start)")
+    ap.add_argument("--chatter", choices=["on", "off"], help="play the police radio chatter or not (no question asked at the start)")
     args = ap.parse_args()
     cfg = load_config(args.config)
     SPEED, DRY = args.speed, args.dry_run
@@ -2607,6 +2642,8 @@ def main() -> None:
         cfg = setup_paths(args.config, cfg, force=args.setup)
     if args.music or not (args.dry_run or args.replay or args.no_gui):
         cfg = ask_music_set(args.config, cfg, args.music)
+    if args.chatter or not (args.dry_run or args.replay or args.no_gui):
+        cfg = ask_chatter(args.config, cfg, args.chatter)
     garage = [re.compile(p) for p in cfg.get("garage_patterns", [])]
     blocked = load_blocked(cfg, Path(args.config).resolve().parent)
     lib = Library(cfg["chatter_root"], blocked, load_tags(cfg, Path(args.config).resolve().parent))
