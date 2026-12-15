@@ -280,6 +280,8 @@ def load_blocked(cfg: dict, base: Path) -> set[str]:
 
 # --- audio ----------------------------------------------------------------------------------------------------------
 
+MIXER = (44100, -16, 2, 1024)  # frequency, 16-bit signed, stereo, buffer frames (23 ms)
+
 
 class Audio:
     def __init__(self, cfg: dict):
@@ -288,7 +290,7 @@ class Audio:
             import pygame
 
             self.pg = pygame
-            pygame.mixer.pre_init(44100, -16, 2, 1024)
+            pygame.mixer.pre_init(*MIXER)
             pygame.mixer.init()
             pygame.mixer.set_num_channels(6)
             self.voice = pygame.mixer.Channel(0)
@@ -355,6 +357,23 @@ class Audio:
 # --- music ----------------------------------------------------------------------------------------------------------
 
 
+def _decoder_init() -> None:
+    """The song decoder process: pygame's mixer in the scanner's format, on no sound device."""
+    os.environ["SDL_AUDIODRIVER"] = "dummy"
+    import pygame
+
+    pygame.mixer.pre_init(*MIXER)
+    pygame.mixer.init()
+
+
+def _decode(path: str) -> bytes:
+    """A song's samples, decoded in the decoder process."""
+    import pygame
+
+    return pygame.mixer.Sound(path).get_raw()
+
+
+
 class Music:
     """The pursuit music of a Unit Vehicles theme folder: intro, heat, transition, cooldown (high / low), busted, escaped.
 
@@ -411,6 +430,8 @@ class Music:
         self.playing: tuple[str, Path] | None = None  # (state, song) now playing
         self.queued: tuple[str, Path, object] | None = None  # (state, song, Sound) queued on the channel
         self.sent_volume = -1.0
+        self.decoder = None  # the song decoder process (_decoder_pool)
+        self.decoder_lock = threading.Lock()
         self.joined: tuple[float, str, Path] | None = None  # (when, state, song): the song joined behind an intro, playing from then (_start)
 
     def choose_theme(self) -> None:
@@ -502,10 +523,46 @@ class Music:
             self.pending = state
 
     # -- songs in memory
+    def _decoder_pool(self):
+        """The song decoder process, started once (warm_decoder starts it when the scanner starts)."""
+        with self.decoder_lock:
+            if self.decoder is None:
+                from concurrent.futures import ProcessPoolExecutor
+
+                self.decoder = ProcessPoolExecutor(1, initializer=_decoder_init)
+                atexit.register(self.decoder.shutdown, wait=False, cancel_futures=True)
+            return self.decoder
+
+    def warm_decoder(self) -> None:
+        """Start the decoder process now (it takes about a second), not at the first song of a pursuit."""
+        if DRY:
+            return
+
+        def warm():
+            try:
+                self._decoder_pool().submit(int).result(timeout=60)
+            except Exception as error:  # noqa: BLE001 - _decoded decodes here then
+                say_log("music: the decoder process did not start:", type(error).__name__, error)
+
+        threading.Thread(target=warm, daemon=True).start()
+
+    def _decoded(self, path: Path):
+        """The song as a Sound, decoded in a process of its own: pygame decodes an mp3 holding the sound device, and a 2-minute NFS
+        Rivals song (0.2 to 0.3 s to decode) stopped the music for that long (a gap of 0.25 s at the end of the intro, 2026-12-15;
+        measured: the output stopped for 188 ms, 29 ms with the decoder process). Decoded here if the process fails."""
+        pg = self.audio.pg
+        try:
+            return pg.mixer.Sound(buffer=self._decoder_pool().submit(_decode, str(path)).result(timeout=60))
+        except Exception as error:  # noqa: BLE001 - no decoder process: the song is decoded here, as before
+            say_log("music: decoder process failed, decoding here:", type(error).__name__, error)
+            with self.decoder_lock:
+                self.decoder = None
+            return pg.mixer.Sound(str(path))
+
     def _sound(self, path: Path):
         snd = self.sounds.get(path)
         if snd is None:
-            snd = self._trimmed(self.audio.pg.mixer.Sound(str(path)))
+            snd = self._trimmed(self._decoded(path))
             self.sounds[path] = snd
             while len(self.sounds) > 8:
                 self.sounds.popitem(last=False)
@@ -2707,6 +2764,8 @@ def main() -> None:
     lib = Library(cfg["chatter_root"], blocked, load_tags(cfg, Path(args.config).resolve().parent))
     audio = Audio(cfg)
     music = Music(cfg, audio)
+    if cfg.get("music", True):
+        music.warm_decoder()
     chatter = Chatter(cfg, lib, audio, music)
     atexit.register(lambda: setattr(chatter, "air_on", False))  # (the helicopter is off the flag file when the scanner stops)
     director = Director(cfg, chatter, music)
