@@ -2609,7 +2609,7 @@ def setup_paths(config_path: str, cfg: dict, force: bool = False) -> dict:
         ("music_root_rivals", "NFS Rivals",
          "Select the NFS Rivals music folder: the folder that holds the theme folder Rivals (the Unit Vehicles NFS Rivals theme's sound/uvpursuitmusic). Cancel if you do not have it."),
         ("music_root_heat", "NFS Heat",
-         "Select the NFS Heat music folder: the folder that holds the theme folders HeatDay and HeatNight (nfsheatday and nfsheatnight as the Unit Vehicles theme comes; the Vehicles NFS Heat theme's sound/uvpursuitmusic). Cancel if you do not have it."),
+         "Select the NFS Heat music folder: the folder that holds the theme folders HeatDay and HeatNight (nfsheatday and nfsheatnight as the Unit Vehicles NFS Heat theme comes: its sound/uvpursuitmusic). Cancel if you do not have it."),
     ]
     have_music = bool(find_themes(cfg))
     # a music folder is asked for when it was never answered (an empty answer is a skip) and, without --setup, nothing else supplies music
