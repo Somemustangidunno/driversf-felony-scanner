@@ -439,10 +439,25 @@ class Music:
         self.theme = want if want in self.themes else (random.choice(self.themes) if self.themes else None)
         say_log("music theme:", self.theme)
 
+    def escaped_is_cooldown(self) -> bool:
+        """NFS Heat's themes: no cooldown folder, and their "escaped" songs are the cooldown (cooldown1a ... per heat level), which
+        Heat plays while the cops are losing you; the escape itself is quiet."""
+        if not self.theme:
+            return False
+        root = self.theme_dirs[self.theme]
+        if (root / "cooldown").is_dir():
+            return False
+        return any(p.stem.lower().startswith("cooldown") for p in (root / "escaped").rglob("*") if p.suffix.lower() in AUDIO)
+
     def songs(self, state: str) -> list[Path]:
         if not self.theme:
             return []
         category, *rest = self.FOLDERS[state]
+        if self.escaped_is_cooldown():
+            if state == "cooldown_high":
+                category, rest = "escaped", []
+            elif state in ("escaped", "cooldown_low"):
+                return []
         base = self.theme_dirs[self.theme] / category
         try:
             tiers = sorted((int(p.name), p) for p in base.iterdir() if p.is_dir() and p.name.isdigit())
@@ -498,8 +513,8 @@ class Music:
     def has(self, state: str) -> bool:
         return bool(self.songs(state))
 
-    # A part the theme does not have: what plays instead (None: what is playing goes on). NFS Heat's themes have no intro and no
-    # cooldown, NFS Rivals' no transition of its own.
+    # A part the theme does not have: what plays instead (None: what is playing goes on). NFS Heat's themes have no intro (their
+    # cooldown is in "escaped": escaped_is_cooldown), NFS Rivals' no transition of its own.
     MISSING = {"intro": "heat", "transition": "heat", "cooldown_high": None, "cooldown_low": None, "busting": None}
 
     def _real(self, state: str) -> bool:
@@ -508,6 +523,8 @@ class Music:
         return any(not s.stem.lower().startswith("silence") for s in self.songs(state))
 
     def go(self, state: str) -> None:
+        if state in ("escaped", "cooldown_low") and self.escaped_is_cooldown():
+            state = "idle"  # NFS Heat: the cooldown song stops when the escape is complete
         if state in self.MISSING and self.theme and not self._real(state):
             state = self.MISSING[state]
             if state is None:
@@ -610,9 +627,9 @@ class Music:
         return random.choice(fresh) if fresh else None
 
     # How much louder than duck_volume a music set stays while a line is spoken ("duck_volume_<set>" in the config sets its own level):
-    # Most Wanted's themes are mastered about 3 dB quieter than the others; NFS Heat's kept a little louder (the player's wish: 0.9 x
-    # 0.35 = 0.315 of full volume under a line, what 0.7 x 0.45 was before its own music volume).
-    DUCK_EXTRA = {"mostwanted": 0.4, "heatday": 0.05, "heatnight": 0.05}
+    # Most Wanted's themes are mastered about 3 dB quieter than the others; NFS Heat's louder under a line (the player's wish,
+    # 2026-12-17: 0.9 x 0.55 = 0.5 of full volume, about 4 dB over the 0.315 it was).
+    DUCK_EXTRA = {"mostwanted": 0.4, "heatday": 0.25, "heatnight": 0.25}
     # A music set's own volume when no line is spoken ("music_volume_<set>" in the config), else music_volume.
     MUSIC_VOLUME = {"heatday": 0.9, "heatnight": 0.9}
 
