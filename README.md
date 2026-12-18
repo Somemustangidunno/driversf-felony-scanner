@@ -34,8 +34,9 @@ note: doesn't need to be in the game's folder, can be anywhere
    chatter only.
    NFS Rivals' heat songs follow the felony level: `intensity_01` at levels 1 and 2, `intensity_02` at 3 and 4, `intensity_03` at 5 and 6.
    NFS Heat's pursuit and escape songs have a folder per level (`heat/1` ... `heat/6`, `escaped/1` ... `escaped/6`; its `default` folders are level 6:
-   rename them to `6`). A part a theme does not have is skipped: NFS Heat has no intro (the pursuit song starts at once) and no cooldown
-   (the pursuit song goes on while they search for you). NFS Heat and NFS Rivals have no transition (Heat's is a silent file): when
+   rename them to `6`). A part a theme does not have is skipped: NFS Heat has no intro (the pursuit song starts at once). Its `escaped`
+   songs are its cooldown songs (named `cooldown...`): they play while the cops are losing you (searching), and the music stops once you
+   have escaped. NFS Heat and NFS Rivals have no transition (Heat's is a silent file): when
    the felony level changes, a song of the new level starts at once.
    Each Most Wanted theme is one of its songs (picked at random at the start, or named with `theme`): all of its songs play at random. Its heat songs carry the felony level in their names (`t1heat2a`: levels 1 and 2, `t1heat3a`: level 3 ... `t1heat6a`: level 6): set `"heat_songs_by_level": true` in `config.json` and only the songs of the current level play. Its other parts (intro, transition, cooldown, busted, escaped, busting) are always picked at random.
 4. Turn the game's own radio music off.
@@ -53,7 +54,7 @@ Every event and every clip it plays goes to `scanner.log`.
 |---|---|
 | `chatter`, `music` | switch either off (the start-up windows set them each time; `music_set_last`, `chatter_last`: their last answers) |
 | `chatter_volume`, `music_volume`, `duck_volume` | 0 to 1; the music's volume while a line is spoken |
-| `duck_volume_mostwanted`, `duck_volume_heatday`, `duck_volume_heatnight` (`duck_volume_<set>`) | a music set's own level while a line is spoken; defaults: `duck_volume` + 0.4 for Most Wanted (mastered about 3 dB quieter), + 0.05 for NFS Heat, `duck_volume` for the others |
+| `duck_volume_mostwanted`, `duck_volume_heatday`, `duck_volume_heatnight` (`duck_volume_<set>`) | a music set's own level while a line is spoken; defaults: `duck_volume` + 0.4 for Most Wanted (mastered about 3 dB quieter), + 0.25 for NFS Heat (its quieter mix stays audible under a line), `duck_volume` for the others |
 | `music_volume_heatday`, `music_volume_heatnight` (`music_volume_<set>`) | a music set's own volume when no line is spoken; default 0.9 for NFS Heat, `music_volume` for the others |
 | `heat_songs_by_level` | `false` (default): every heat song of a theme plays at random; `true`: Most Wanted's heat songs follow the felony level by the number in their names |
 | `theme`, `theme_blacklist` | a theme folder name, or `random`; folders never chosen |
