@@ -1391,6 +1391,9 @@ class Director:
             return  # a cop pursuit has just ended (busted, wrecked, escaped): what the game prints as it ends is not a new pursuit
         self.chatter.cancel_labels(self.SEARCH_TALK + self.LOST_TALK)  # a new pursuit: the old search and lost talk is out of date
         self._reset_pursuit()
+        # a new pursuit starts at level 1 (its felony line raises it): the music's level was still the last pursuit's, so a chase
+        # that opened before its level line (a fine prompt timing out after a felony 4 escape) played the level 4 song for a moment
+        self.music.heat = 1
         self.in_pursuit, self.started_at = True, now()
         self.spotted_until = now() + self.SPOTTED_SECONDS  # the opening sequence: nothing below critical is said until it is over
         self._update_hold()
