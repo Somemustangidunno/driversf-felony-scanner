@@ -49,6 +49,10 @@ note: doesn't need to be in the game's folder, can be anywhere
 
 With the Felony Rework patches an escape in a damaged car is not complete until the car is repaired (the game prints `[Scanner] repair needed` before the escape and `[Scanner] repaired` after): the cooldown music goes on, dispatch says nothing, and the cooldown song loops, and the "lost" lines and the escaped music play once the car is repaired (or swapped; a mission just stops the music) (`samples/repair-escape.log` shows it).
 
+Every game session's radio is logged in `logs/said-<date>-<time>.tsv` (a new file at each game start; a session where nothing
+was said leaves none): a row per clip with the time, the felony level, the exchange, its step, the voice, the clip and its
+transcript (from `lines_index.jsonl`), and `cut` when it was cut short. `scanner.log` has everything else (the events).
+
 Test without the game or any sound: `python scanner.py --dry-run --replay samples/pursuit-sim.log --speed 8`.
 Every event and every clip it plays goes to `scanner.log`.
 

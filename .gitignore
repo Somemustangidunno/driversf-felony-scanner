@@ -2,6 +2,7 @@
 config.json
 scanner.log
 game_duck.json
+logs/
 *.log
 !samples/*.log
 .venv/

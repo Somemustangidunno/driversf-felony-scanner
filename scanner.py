@@ -280,6 +280,49 @@ def load_blocked(cfg: dict, base: Path) -> set[str]:
     return blocked
 
 
+class SaidLog:
+    """What the radio said, for comparing with the full transcript later: one tab-separated file per game session (logs/said-<start>.tsv:
+    a new one at each "Game Started", and one when the scanner starts),
+    a row per clip played: date and time, felony level, the sequence's label, its step, the voice, the clip (profile/action/file,
+    as lines_index.jsonl names it), its transcript (empty when the index has none) and whether it was cut short."""
+
+    COLUMNS = ("time", "heat", "sequence", "step", "voice", "clip", "transcript", "cut")
+
+    def __init__(self, folder: Path, index: Path | None):
+        self.text: dict[str, str] = {}
+        if index is not None and index.exists():
+            for line in index.read_text(encoding="utf-8").splitlines():
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                self.text[row.get("f", "")] = row.get("t", "")
+        self.folder, self.lock, self.rows = folder, threading.Lock(), 0
+        self.new_session()
+
+    def new_session(self) -> None:
+        """A file of its own for this game session (the one before, if nothing was said in it, goes)."""
+        old = getattr(self, "path", None)
+        if old is not None and self.rows == 0:
+            old.unlink(missing_ok=True)
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.path, self.rows = self.folder / time.strftime("said-%Y%m%d-%H%M%S.tsv"), 0
+        self._write(self.COLUMNS)
+
+    def _write(self, cells) -> None:
+        clean = [str(c).replace("\t", " ").replace("\n", " ") for c in cells]
+        try:
+            with self.lock, open(self.path, "a", encoding="utf-8") as f:
+                f.write("\t".join(clean) + "\n")
+        except OSError:
+            pass
+
+    def said(self, heat, sequence: str, step: str, voice: str, clip: Path, cut: bool) -> None:
+        key = "/".join(clip.parts[-3:])
+        self.rows += 1
+        self._write((time.strftime("%Y-%m-%d %H:%M:%S"), heat, sequence, step, voice or "", key, self.text.get(key, ""), "cut" if cut else ""))
+
+
 # --- audio ----------------------------------------------------------------------------------------------------------
 
 MIXER = (44100, -16, 2, 1024)  # frequency, 16-bit signed, stereo, buffer frames (23 ms)
@@ -977,6 +1020,7 @@ class Chatter:
 
     def __init__(self, cfg: dict, lib: Library, audio: Audio, music: Music):
         self.cfg, self.lib, self.audio, self.music = cfg, lib, audio, music
+        self.said_log: SaidLog | None = None  # main sets it: the clips said, for the transcript comparison
         self.queue: list[dict] = []
         self.hold = False  # a cutscene is running: nothing new is started, what is queued waits
         self.hold_since = 0.0
@@ -1325,7 +1369,10 @@ class Chatter:
                     if isinstance(clip, tuple):  # the static under the line: started, not waited for
                         self.audio.play_fx(clip[1])
                         continue
-                    if not self.audio.play_voice(clip, lambda: best["abort"] or best["gen"] != self.generation):
+                    played = self.audio.play_voice(clip, lambda: best["abort"] or best["gen"] != self.generation)
+                    if self.said_log is not None:
+                        self.said_log.said(self.heat, best["label"], step.action, voice, clip, not played)
+                    if not played:
                         break
                     if best["yield"]:
                         say_log(f"   (yielded in step {n + 1} of {len(best['steps'])}; cut by: {best.get('cut_by', '?')})")
@@ -1490,6 +1537,8 @@ class Director:
 
     def on_session_start(self):
         """The game (re)started: back to the menu."""
+        if getattr(self.chatter, "said_log", None) is not None:
+            self.chatter.said_log.new_session()  # each game session's lines in a file of their own
         self.alive_at = -1e9
         self._reset_pursuit()
         self.chatter.cancel_all()
@@ -2952,6 +3001,10 @@ def main() -> None:
     if cfg.get("music", True):
         music.warm_decoder()
     chatter = Chatter(cfg, lib, audio, music)
+    if not args.dry_run and cfg.get("chatter", True):
+        base = Path(args.config).resolve().parent
+        chatter.said_log = SaidLog(base / "logs", base / cfg.get("lines_index", "lines_index.jsonl"))
+        say_log("said log:", chatter.said_log.path)
     atexit.register(lambda: setattr(chatter, "air_on", False))  # (the helicopter is off the flag file when the scanner stops)
     director = Director(cfg, chatter, music)
     threading.Thread(target=chatter.run, daemon=True).start()
