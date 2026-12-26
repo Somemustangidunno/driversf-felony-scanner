@@ -1435,6 +1435,7 @@ class Director:
         self.feds_here = False  # an interceptor or a SWAT truck is in this pursuit
         self.takeover_said = False  # the federal takeover was announced in this pursuit
         self.state_said = False  # ... and the state units' arrival
+        self.hit_wait = None  # a hard hit whose line waits for the wreck report: (due, unit, side)
         self.cross_here = False  # Cross's car is in the chase
         self.cross_said = False  # ...and he has said who he is
         self.cross_due = 0.0
@@ -1898,7 +1899,9 @@ class Director:
         if not (self.in_pursuit and self.begun) or self.searching:
             return
         kind = d.get("kind")
-        if kind in ("jump", "roll", "spin"):
+        if kind == "roll":  # rare and worth a word: it goes before the routine talk (18 of 27 rolls were not said, 2026-12-26)
+            self.say("stuntroll", 12, [Step("self", "stuntroll")], prio=P_IMPORTANT, age=12, interrupt=True, label="suspect stunt: roll")
+        elif kind in ("jump", "spin"):
             self.say("stunt" + kind, 12, [Step("self", "stunt" + kind)], prio=P_EVENT, age=10, label="suspect stunt: " + kind)
 
     def forget(self, key) -> None:
@@ -1962,6 +1965,8 @@ class Director:
         t = now()
         self.wrecks.append(t)
         self.wrecked_at[model] = t
+        if self.hit_wait and self.hit_wait[1] == model:
+            self.hit_wait = None  # the hit wrecked him: the wreck line says it
         self.chatter.cancel_unit(model)  # what it was going to say about being hit is out of date
         if self._burst_ok("wreck"):
             if len([w for w in self.wrecks if t - w < 25]) >= 2:
@@ -2016,8 +2021,10 @@ class Director:
                     pass  # the pursuit's opening is still to be said: the suspect's car touching a unit as it starts does not cut it off
                 elif now() - self.hit_said.get(model, -1e9) >= self.HIT_COOLDOWN and self._burst_ok("hit"):  # a unit that was hit does not report it again for a while
                     self.hit_said[model] = now()
-                    self.say("copsrammed", 6, [Step("self", "rammed", "static", model=model if model not in ("", "0") else None, tags=(where,) if where else ())],
-                             prio=P_HIT, age=3, interrupt=True, label="cop rammed by the suspect" + (f" ({where})" if where else ""), unit=model)
+                    if force >= self.WRECK_FORCE:  # it may have been his last: the wreck is reported up to a second after the hit
+                        self.hit_wait = (now() + self.WRECK_WAIT, model, where)
+                    else:
+                        self._say_hit(model, where)
             elif self.searching:
                 pass  # the cops have lost him: a cop that hit him, or a rhino, is not about
             elif self.chatter.kinds.get(d.get("model", "")) == "rhino":
@@ -2035,6 +2042,13 @@ class Director:
             self._roadblock_result(True)
         elif with_ == "world" and self.begun and force >= 20000:
             self.say("crash", 15, [Step("self", "enemycrashed", tags=("crash",))], prio=P_AMBIENT, age=10, label="suspect crashed")
+
+    WRECK_FORCE = 8000.0  # a hit on a unit this hard may have wrecked it (the wrecking ones: 14700 in the middle, all hits 1700)
+    WRECK_WAIT = 1.3  # s its "he hit me" line waits for the game's wreck report, which takes its place (_tick says it otherwise)
+
+    def _say_hit(self, model, where: str) -> None:
+        self.say("copsrammed", 6, [Step("self", "rammed", "static", model=model if model not in ("", "0") else None, tags=(where,) if where else ())],
+                 prio=P_HIT, age=3, interrupt=True, label="cop rammed by the suspect" + (f" ({where})" if where else ""), unit=model)
 
     # -- roadblocks
     def on_roadblock_try(self):
@@ -2554,6 +2568,11 @@ class Director:
             self._loose_tick(t)
         if self.cross_due:
             self._cross_tick(t)
+        if self.hit_wait and t >= self.hit_wait[0]:
+            _, model, where = self.hit_wait
+            self.hit_wait = None
+            if self.in_pursuit and not self.searching:
+                self._say_hit(model, where)
         if self.open_due and not self.in_cutscene and t >= self.open_due:  # a cop pursuit's opening, after the game's start cutscene
             self.open_due = 0.0
             if self.in_pursuit:
