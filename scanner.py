@@ -640,7 +640,9 @@ class Music:
 
     def go(self, state: str) -> None:
         if state in ("escaped", "cooldown_low") and self.escaped_is_cooldown():
-            state = "idle"  # NFS Heat: the cooldown song stops when the escape is complete
+            # NFS Heat: the cooldown song stops when the escape is complete; an escape that waits for its repair (loop_low: the cops
+            # still look out for the car) is a cooldown still: its songs go on as while they searched (cooldown_high, looping)
+            state = "cooldown_high" if state == "cooldown_low" and self.loop_low else "idle"
         if state in self.MISSING and self.theme and not self._real(state):
             state = self.MISSING[state]
             if state is None:
@@ -2350,7 +2352,7 @@ class Director:
         if not self.repair_pending:
             return
         self._set_repair(False)
-        if self.music.state == "cooldown_low":
+        if self.music.state in ("cooldown_low", "cooldown_high"):  # (NFS Heat's repair wait plays cooldown_high)
             self.want_music("idle")
 
     # -- the end
