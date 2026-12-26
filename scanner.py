@@ -148,6 +148,7 @@ PATTERNS = [
     (re.compile(r"TRIED SPAWNING BOTH RIGHT CARS"), "roadblock_layout"),
     (re.compile(r"TRIED SPAWNING ALL CARS"), "roadblock_layout_all"),
     (re.compile(r"NO ROADBLOCK"), "roadblock_none"),
+    (re.compile(r"\[Scanner\] roadblock_passed"), "roadblock_passed"),
     (re.compile(r"FELONY ROADBLOCK SPAWNED"), "roadblock"),
     (re.compile(r"\[Scanner\] state (.*)$"), "state"),
     (re.compile(r"\[Scanner\] collision (.*)$"), "collision"),
@@ -1230,9 +1231,10 @@ class Chatter:
             cur = self.current
             if cur is not None:
                 # only a line that opens with static (a hit, a unit down) cuts what is being said, at once; any other line waits for the clip
+                # (with interrupt it goes on right after that clip, the rest of a less important talk is dropped)
                 if interrupt and steps and steps[0].pre == "static" and prio > cur["prio"]:
                     cur["abort"] = True
-                elif prio >= cur["prio"] + 2:  # an important line goes before a routine one: the clip being said ends, the rest of its talk is dropped
+                elif prio >= cur["prio"] + 2 or (interrupt and prio > cur["prio"] and cur["label"] not in UNCUTTABLE):  # an important line goes before a routine one: the clip being said ends, the rest of its talk is dropped
                     cur["yield"], cur["cut_by"] = True, f"{label} (prio {prio})"
                 elif prio >= P_CRITICAL and prio > cur["prio"] and cur["label"] not in UNCUTTABLE:  # a critical line waits for no one: the line
                     cur["yield"], cur["cut_by"] = True, f"{label} (prio {prio})"  # that is being said ends, the rest of its sequence is dropped
@@ -2059,7 +2061,7 @@ class Director:
                 cop = car_key(d["model"], d.get("id") if d.get("id") != "0" else None) if d.get("model") not in ("", "0", None) else None  # the cop who hit him is the one who says it
                 if cop not in self.wrecked_at and now() - self.last_copram >= self.COPRAM_GAP and self._burst_ok("hit"):
                     self.last_copram = now()
-                    self.say("copram", 8, [Step("self", "rammedenemy", model=cop)], prio=P_HIT, age=3, interrupt=True, label="suspect hit by a cop", unit=cop)
+                    self.say("copram", 8, [Step("self", "rammedenemy", model=cop)], prio=P_HIT, age=3, label="suspect hit by a cop", unit=cop)
         elif self.searching:
             pass  # the cops have lost him: nobody sees him hit traffic, a roadblock or the world
         elif with_ == "traffic" and self.begun and resp == "player":
@@ -2143,16 +2145,24 @@ class Director:
         self.rb_gap = ""
         self.say("roadblock", 20, [Step(random.choice(["self", "dispatch"]), "roadblockdeployed", tags=tags)], prio=P_HIT, age=8, label="roadblock ahead")
 
+    ROADBLOCK_BEFORE = ("roadblock ahead", "roadblock requested, approved", "roadblock requested, denied")
+
+    def on_roadblock_passed(self):
+        """The game saw him get past the roadblock (at once; the state line would tell it up to 3 s later)."""
+        if self.in_pursuit and self.begun and not self.rb_resolved:
+            self._roadblock_result(now() - self.cop_hit_t <= 2.5)
+
     def _roadblock_result(self, hit: bool) -> None:
         if self.rb_resolved:
             return
         self.rb_resolved = True
         self.rb_cars.clear()  # (a car's id is its address: a stale one could be a new car's)
+        self.chatter.cancel_labels(self.ROADBLOCK_BEFORE, stop_now=True)  # (no warning of a roadblock that is behind him)
         who = random.choice(["self", "dispatch"])
         if hit:
-            self.say("rbresult", 10, [Step(who, "roadblockhit")], prio=P_HIT, age=12, label="roadblock hit")
+            self.say("rbresult", 10, [Step(who, "roadblockhit")], prio=P_HIT, age=6, interrupt=True, label="roadblock hit")
         else:
-            self.say("rbresult", 10, [Step(who, "roadblockmissed")], prio=P_HIT, age=12, label="roadblock missed")
+            self.say("rbresult", 10, [Step(who, "roadblockmissed")], prio=P_HIT, age=6, interrupt=True, label="roadblock missed")
 
     def on_roadblock_car(self, car, model):
         self.rb_cars.add(car)
@@ -2365,7 +2375,7 @@ class Director:
         action = "bullhorn/arrest" if random.random() < 0.5 else "busting"
         horn = (self.st or {}).get("near") if action.startswith("bullhorn") else None
         self.touch(horn)
-        self.say("busting", 8, [Step("self", action, model=horn)], prio=P_BULLHORN if horn else P_IMPORTANT, age=4, interrupt=True, label="busted in a few seconds",
+        self.say("busting", 8, [Step("self", action, model=horn)], prio=P_BULLHORN if horn else P_IMPORTANT, age=4, label="busted in a few seconds",
                  unit=horn)
         if self.music.has("busting"):  # a theme with a busting song (Most Wanted's) plays it while the countdown runs
             self.want_music("busting")
