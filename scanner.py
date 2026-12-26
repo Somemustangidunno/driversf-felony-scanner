@@ -790,7 +790,7 @@ class Music:
     # How much louder than duck_volume a music set stays while a line is spoken ("duck_volume_<set>" in the config sets its own level):
     # Most Wanted's themes are mastered about 3 dB quieter than the others; NFS Heat's louder under a line (the player's wish,
     # 2026-12-17: 0.9 x 0.55 = 0.5 of full volume, about 4 dB over the 0.315 it was).
-    DUCK_EXTRA = {"mostwanted": 0.4, "heatday": 0.25, "heatnight": 0.25}
+    DUCK_EXTRA = {"mostwanted": 0.4, "rivals": 0.15, "heatday": 0.25, "heatnight": 0.25}
     # A music set's own volume when no line is spoken ("music_volume_<set>" in the config), else music_volume.
     MUSIC_VOLUME = {"heatday": 0.9, "heatnight": 0.9}
 
@@ -1042,7 +1042,7 @@ class Chatter:
         self.cross_keys: set[str] = set()  # Cross's car, once the game has told which it is
         self.air_on = False  # the helicopter is on station: it speaks for part of the unit lines
         self.air_share = 0.32  # the share of a generic unit line it says while it is there
-        self.cross_share = 0.3  # the same for Cross (a fair share of five units is 0.2): more than the others, not all
+        self.cross_share = 0.5  # the same for Cross (a fair share of five units is 0.2): more than the others, not all
         self.jam_open = False  # ...and stay jammed past that until dispatch's "comms back" line has played (or JAM_GRACE passes)
         self.busy = False  # a sequence is being played (or its gap is running)
         self.current: dict | None = None
@@ -1434,6 +1434,7 @@ class Director:
         self.cop_mode = False  # the player is a cop in this pursuit (the suspect is the AI car the state lines are about)
         self.feds_here = False  # an interceptor or a SWAT truck is in this pursuit
         self.takeover_said = False  # the federal takeover was announced in this pursuit
+        self.state_said = False  # ... and the state units' arrival
         self.cross_here = False  # Cross's car is in the chase
         self.cross_said = False  # ...and he has said who he is
         self.cross_due = 0.0
@@ -1820,14 +1821,15 @@ class Director:
             self.want_music("heat")
 
     def _heat_chain(self, n: int) -> None:
-        """A level change: the commander's or dispatch's report (dispatch brings the state units in at 2 to 4). Level 5 is the
-        federal takeover (if it has not been announced yet), level 3 after a fast car's rule the state units' arrival."""
-        if (n == 5 or (n >= 4 and self.feds_here)) and not self.takeover_said:
+        """A level change: the commander's or dispatch's report (dispatch brings the state units in at 2 to 4). Level 5 and up is the
+        federal takeover (if it has not been announced yet), the first time at 3 or 4 the state units' arrival: by a fast car's rule
+        or reached in the chase, once per pursuit."""
+        if (n >= 5 or (n >= 4 and self.feds_here)) and not self.takeover_said:
             self._takeover()
             return
-        if n == 3 and self.state_rule:
+        if n in (3, 4) and (self.state_rule or not self.state_said) and not self.takeover_said and not self.cop_mode:
             self.state_rule = False
-            self._state_takeover()
+            self._state_takeover(n)
             return
         self._level_report(n)
 
@@ -1835,7 +1837,7 @@ class Director:
         """The report of a new level: dispatch (its "level" lines at 3 and 5, as the others tell of units arriving or of who
         commands), the commander, or the pursuit's own unit; sometimes another unit acknowledges."""
         tags = ("level",) if n in (3, 5) else ()
-        who = random.choices([Step("dispatch", f"heat{n}", tags=tags), Step("cross", f"heat{n}", "emergency"), Step("self", f"heat{n}", "emergency")], weights=[5, 3, 1])[0]
+        who = random.choices([Step("dispatch", f"heat{n}", tags=tags), Step("cross", f"heat{n}", "emergency"), Step("self", f"heat{n}", "emergency")], weights=[4, 4, 1])[0]
         steps = [who]
         if random.random() < 0.4:
             steps.append(Step("other", f"heat{n}acknowledge" if n == 5 else "acknowledgegeneral"))
@@ -1850,10 +1852,11 @@ class Director:
             return control
         return random.choices([Step("dispatch", f"heat{n}", tags=("level",)), control, Step(random.choice(["cross", "self"]), f"heat{n}", "emergency")], weights=[4, 3, 2])[0]
 
-    def _state_takeover(self) -> None:
-        """A fast car's rule raised the level to 3 (no spawn change): dispatch says state units are inbound, then the level change or
-        who commands."""
-        steps = [Step("dispatch", "heat3", tags=("inbound",)), self._closing(3, True)]
+    def _state_takeover(self, n: int = 3) -> None:
+        """The state units come in at level `n` (3, or 4 against a car close to the feds' speed): dispatch says they are inbound, then
+        the level change or who commands."""
+        self.state_said = True
+        steps = [Step("dispatch", "heat3", tags=("inbound",)), self._closing(3, True) if n == 3 else Step("dispatch", f"heat{n}")]
         self.chatter.cool.pop("heat3", None)
         self.say("heat3", 3, steps, prio=P_CRITICAL, age=15, label="state units")
 
@@ -1875,7 +1878,7 @@ class Director:
             steps.append(Step("other", "heat5acknowledge"))
         else:
             steps += [Step("other", "heat5argue"), Step("dispatch", "heat5reassure"), Step("other", "heat5acknowledge")]
-        steps.append(self._closing(5, self.heat >= 5))
+        steps.append(self._closing(5, self.heat == 5))  # (a jump to 6: who commands, not "level 5")
         self.chatter.cool.pop("heat5", None)
         self.say("heat5", 3, steps, prio=P_CRITICAL, age=15, label="federal takeover")
 
@@ -2507,7 +2510,7 @@ class Director:
         self.chatter.cross_keys.clear()
 
     def on_state_rule(self):
-        """The game raised the felony level to 3 for a car that can reach 175 mph (the level change follows)."""
+        """The game raised the felony level to 3 or 4 for a fast car (the level change follows)."""
         self.state_rule = True
 
     def on_garage_in(self):
