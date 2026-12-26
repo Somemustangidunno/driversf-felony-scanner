@@ -1,6 +1,7 @@
 # the player's own settings, logs and environment
 config.json
 scanner.log
+game_duck.json
 *.log
 !samples/*.log
 .venv/

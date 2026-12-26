@@ -75,6 +75,8 @@ DEFAULTS = {
     "chatter_volume": 0.9,
     "music_volume": 0.7,
     "duck_volume": 0.3,
+    "duck_game": False,  # the game's own sound (Driver.exe in the Windows mixer) dips while a line is spoken (the start window asks)
+    "duck_game_volume": 0.6,  # its level then, a share of what it was
     "heat_songs_by_level": False,  # Most Wanted's heat songs (t1heat2a ...): True = the song's number is the felony level, False = any of them
     "theme": "random",
     "theme_blacklist": [],
@@ -372,6 +374,120 @@ def _decode(path: str) -> bytes:
 
     return pygame.mixer.Sound(path).get_raw()
 
+
+
+class GameDuck:
+    """The game's sound dips under the radio, as the engine and effects do in the Need for Speed games: Driver.exe's audio
+    session (the Windows mixer's per-app volume, through pycaw) fades to `level` of its volume while `wanted()` is true and back
+    when it ends. Its own thread (COM is set up per thread). The volume is put back only if it is still the one this set (a change
+    in the mixer meanwhile is the player's); the volume it had is kept in game_duck.json until it is back, because Windows
+    remembers an app's volume across runs: a scanner closed mid-line puts it back at its next start."""
+
+    DOWN, UP, HOLD = 0.25, 0.8, 1.5  # s: the fade down, the fade back, and how long after a line it waits (the gap to the reply: 0.5-1.4)
+    STATE = Path(__file__).with_name("game_duck.json")
+
+    def __init__(self, level: float, wanted, process: str = "Driver.exe"):
+        self.level, self.wanted, self.process = max(0.0, min(1.0, level)), wanted, process.lower()
+        self.original: dict[int, float] = {}  # process id -> its volume before the dip
+        self.set_to: dict[int, float] = {}  # process id -> the volume this last set
+        self.stop = False
+
+    @staticmethod
+    def available() -> bool:
+        try:
+            import pycaw.pycaw  # noqa: F401
+        except Exception:  # noqa: BLE001 (not installed, or not Windows)
+            return False
+        return True
+
+    def _sessions(self) -> dict:
+        from pycaw.pycaw import AudioUtilities
+
+        out = {}
+        for s in AudioUtilities.GetAllSessions():
+            p = s.Process
+            if p is not None and p.name().lower() == self.process:
+                out[p.pid] = s.SimpleAudioVolume
+        return out
+
+    def _save(self) -> None:
+        try:
+            if self.original:
+                self.STATE.write_text(json.dumps({str(k): v for k, v in self.original.items()}), encoding="utf-8")
+            else:
+                self.STATE.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def _restore_left_over(self) -> None:
+        """A dip an earlier run left (closed mid-line): the game's volume back to what it was."""
+        try:
+            left = json.loads(self.STATE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        for pid, vol in self._sessions().items():
+            if str(pid) in left:
+                vol.SetMasterVolume(float(left[str(pid)]), None)
+                say_log(f"game sound: back to {float(left[str(pid)]):.2f} (left dipped by the last run)")
+        self.STATE.unlink(missing_ok=True)
+
+    def _apply(self, share: float) -> None:
+        """Every session of the game at `share` (0..1) of the way from its own volume down to the dip (0: its own)."""
+        for pid, vol in self._sessions().items():
+            if pid not in self.original:
+                if share <= 0:
+                    continue
+                self.original[pid] = vol.GetMasterVolume()
+                self._save()
+            elif pid in self.set_to and abs(vol.GetMasterVolume() - self.set_to[pid]) > 0.02:
+                self.original.pop(pid)  # changed in the mixer meanwhile: the player's level, left alone
+                self.set_to.pop(pid, None)
+                self._save()
+                continue
+            target = self.original[pid] * (1.0 - share * (1.0 - self.level))
+            vol.SetMasterVolume(target, None)
+            self.set_to[pid] = target
+            if share <= 0:
+                self.original.pop(pid)
+                self.set_to.pop(pid, None)
+                self._save()
+
+    def run(self) -> None:
+        import comtypes
+
+        comtypes.CoInitialize()
+        try:
+            self._restore_left_over()
+        except Exception as error:  # noqa: BLE001
+            say_log("game sound: could not check the last run's dip:", error)
+        share, last_wanted, step = 0.0, -1e9, 0.05
+        while not self.stop:
+            t = time.monotonic()
+            if self.wanted():
+                last_wanted = t
+            goal = 1.0 if t - last_wanted < self.HOLD else 0.0
+            if goal != share:
+                rate = step / (self.DOWN if goal > share else self.UP)
+                share = min(goal, share + rate) if goal > share else max(goal, share - rate)
+                try:
+                    self._apply(share)
+                except Exception as error:  # noqa: BLE001 (the game closed, the device changed): tried again on the next step
+                    say_log("game sound:", error)
+            time.sleep(step)
+        try:
+            self._apply(0.0)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def start(self) -> None:
+        self.thread = threading.Thread(target=self.run, daemon=True, name="game-duck")
+        self.thread.start()
+
+    def close(self) -> None:
+        """Back to full on exit (the thread puts it back as it ends; the state file covers a scanner that is killed)."""
+        self.stop = True
+        if getattr(self, "thread", None) is not None:
+            self.thread.join(2.0)
 
 
 class Music:
@@ -2677,6 +2793,33 @@ def ask_chatter(config_path: str, cfg: dict, chosen: str | None = None) -> dict:
     return cfg
 
 
+def ask_game_duck(config_path: str, cfg: dict, chosen: str | None = None) -> dict:
+    """At every start, after the chatter: a window asks whether the game's sound dips while a line is spoken (GameDuck). Not asked
+    without the chatter (no lines) or without pycaw (requirements.txt). `chosen` (--duck-game on/off) answers without a window. The
+    answer is kept as the next default (duck_game_last)."""
+    if not cfg.get("chatter", True):
+        cfg["duck_game"] = False
+        return cfg
+    if not GameDuck.available():
+        if chosen == "on" or cfg.get("duck_game"):
+            say_log("game sound dip: needs pycaw (pip install -r requirements.txt); off")
+        cfg["duck_game"] = False
+        return cfg
+    if chosen is None:
+        last = cfg.get("duck_game_last")
+        default = last if last in ("on", "off") else "on" if cfg.get("duck_game") else "off"
+        level = round(100 * float(cfg.get("duck_game_volume", 0.6)))
+        chosen = _choose(
+            "Game sound under the radio",
+            f"Turn the game's sound (engines, effects) down to {level}% while the police radio talks?",
+            [("on", "Turn it down"), ("off", "Leave it as it is")],
+            default,
+        )
+        _remember(config_path, "duck_game_last", chosen)
+    cfg["duck_game"] = chosen == "on"
+    return cfg
+
+
 def is_theme_dir(path: Path) -> bool:
     """A Unit Vehicles pursuit-music theme folder: it holds the heat folder itself (the other parts are optional: NFS Heat's
     themes have no intro and no cooldown)."""
@@ -2787,6 +2930,7 @@ def main() -> None:
     ap.add_argument("--no-gui", action="store_true", help="never open the file selection windows (the paths are in the config)")
     ap.add_argument("--music", choices=[*sorted(MUSIC_SETS), "off"], help="play this game's music, or none (no question asked at the start)")
     ap.add_argument("--chatter", choices=["on", "off"], help="play the police radio chatter or not (no question asked at the start)")
+    ap.add_argument("--duck-game", choices=["on", "off"], help="turn the game's sound down while a line is spoken, or not (no question asked)")
     args = ap.parse_args()
     cfg = load_config(args.config)
     SPEED, DRY = args.speed, args.dry_run
@@ -2796,6 +2940,8 @@ def main() -> None:
         cfg = ask_music_set(args.config, cfg, args.music)
     if args.chatter or not (args.dry_run or args.replay or args.no_gui):
         cfg = ask_chatter(args.config, cfg, args.chatter)
+    if args.duck_game or not (args.dry_run or args.replay or args.no_gui):
+        cfg = ask_game_duck(args.config, cfg, args.duck_game)
     garage = [re.compile(p) for p in cfg.get("garage_patterns", [])]
     blocked = load_blocked(cfg, Path(args.config).resolve().parent)
     lib = Library(cfg["chatter_root"], blocked, load_tags(cfg, Path(args.config).resolve().parent))
@@ -2807,6 +2953,11 @@ def main() -> None:
     atexit.register(lambda: setattr(chatter, "air_on", False))  # (the helicopter is off the flag file when the scanner stops)
     director = Director(cfg, chatter, music)
     threading.Thread(target=chatter.run, daemon=True).start()
+    if cfg.get("duck_game") and not (args.dry_run or args.replay):
+        duck = GameDuck(float(cfg.get("duck_game_volume", 0.6)), lambda: music.duck)
+        duck.start()
+        atexit.register(duck.close)
+        say_log(f"game sound: down to {duck.level:.0%} while a line is spoken")
 
     def music_loop():
         while True:

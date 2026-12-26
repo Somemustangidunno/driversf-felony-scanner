@@ -1,1 +1,2 @@
 pygame>=2.5
+pycaw>=20240316  # the game-sound dip under the radio (Windows mixer, optional)
