@@ -1600,8 +1600,12 @@ class Director:
     def on_pursuit_start(self):
         if self.in_pursuit:
             return
-        if now() < self.cop_over_until:
-            return  # a cop pursuit has just ended (busted, wrecked, escaped): what the game prints as it ends is not a new pursuit
+        # a cop pursuit has just ended (busted, wrecked, escaped): what the game prints as it ends is not a new pursuit. But this comes of "Trying To
+        # Lose The Cops" too, which it says only of a player who is chased: some seconds later he is (a staged chase joined as the suspect 39 s
+        # after one as the cop had no music for 21 s, 2026-12-28). A level alone still starts nothing (on_heat).
+        if now() < self.cop_over_until - self.COP_OVER_QUIET + self.COP_OVER_ECHO:
+            return
+        self.cop_over_until = 0.0
         self.chatter.cancel_labels(self.SEARCH_TALK + self.LOST_TALK)  # a new pursuit: the old search and lost talk is out of date
         self._reset_pursuit()
         # a new pursuit starts at level 1 (its felony line raises it): the music's level was still the last pursuit's, so a chase
@@ -1759,6 +1763,7 @@ class Director:
         self._begin()
 
     COP_OVER_QUIET = 40.0  # s after a cop pursuit ends in which the game's own end-of-pursuit lines (a level, "census over") start nothing
+    COP_OVER_ECHO = 3.0  # s of it in which not even the game's "you are chased" counts
     COP_OPEN_WAIT = 2.5  # s a cop pursuit waits for the game's start cutscene before it opens anyway
 
     def on_cop_end(self, how):
