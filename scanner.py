@@ -87,9 +87,9 @@ DEFAULTS = {
     "ambient_cooldown_scale": 0.6,
     "after_pursuit_quiet_seconds": 30,
     # lines whose transcript (tools/index_lines.py) matches one of these regular expressions are never played: the game has
-    # no spike strips and one suspect (talk of the helicopter is not blocked: tools/tag_lines.py tags it "air", and only the helicopter's own situations ask for it)
+    # one suspect (spike strips: tagged "spikes", said when the roadblock has a strip; talk of the helicopter is not blocked: tools/tag_lines.py tags it "air", and only the helicopter's own situations ask for it)
     "line_blacklist": [
-        r"\bspike", r"\b10-?67\b", r"\bbarrel", r"\b(EMP|jammer)\b",
+        r"\bbarrel", r"\b(EMP|jammer)\b",
         r"\bmultiple (suspect |target )?(vehicles|suspects|targets)\b", r"\bboth (vehicles|suspects)\b", r"\bknocked out\b",
     ],
     "lines_index": "lines_index.jsonl",
@@ -144,6 +144,10 @@ PATTERNS = [
     (re.compile(r"Cop dismissed: model (\d+)(?: id=(\S+))?"), "dismissed"),
     (re.compile(r"\[Scanner\] roadblock car id=(\S+) model=(\d+)"), "roadblock_car"),
     (re.compile(r"\[Scanner\] roadblock outlook (approved|denied)"), "roadblock_outlook"),
+    (re.compile(r"\[Scanner\] spikes planned"), "spikes_planned"),
+    (re.compile(r"\[Scanner\] spikes laid side=(left|middle)"), "spikes_laid"),
+    (re.compile(r"\[Scanner\] spikes hit"), "spikes_hit"),
+    (re.compile(r"\[Scanner\] spikes missed"), "spikes_missed"),
     (re.compile(r"TRIED TO SPAWN ROADBLOCK"), "roadblock_try"),
     (re.compile(r"TRIED SPAWNING BOTH RIGHT CARS"), "roadblock_layout"),
     (re.compile(r"TRIED SPAWNING ALL CARS"), "roadblock_layout_all"),
@@ -223,7 +227,6 @@ class Library:
         return bool(self.files(profile, action))
 
     def pick(self, profile: str, action: str, want: tuple = ()) -> Path | None:
-        want = tuple(w for w in want if w != "spikes")  # the game has no spike strips: never asked for
         required = {w[1:] for w in want if w.startswith("=")}  # "=air": only a line with that tag will do (else this voice has none); with several, a line with all of them
         want = tuple(w.lstrip("=") for w in want)
         """A clip of a folder. A line the index tagged (RESTRICTED: it names spikes, an opening on one side ...) is played only
@@ -1501,6 +1504,9 @@ class Director:
         self.cop_hit_t = -1e9  # when he last hit a cop
         self.rb_none = False  # the game's last try built nothing
         self.rb_last, self.rb_last_t = -1.0, 0.0  # the last distance to the roadblock the state line gave, and when
+        self.spikes_planned = False  # the next roadblock comes with a spike strip: the unit that asks for it asks for spikes
+        self.spikes_spin_until = 0.0
+        self.rb_spikes = ""  # the side the roadblock's spike strip is on: left | middle ("" when it has none)
         self.rb_gap = ""  # where the roadblock has its opening: left | middle ("" when not known)
         self.rb_cars: set[str] = set()  # the ids of the roadblock's cars (the game script logs each one as it spawns): a hit on one is the roadblock hit, chaser or not
         self.rb_outcome: bool | None = None  # what the game did when it last tried to build a roadblock (True: built)
@@ -1930,6 +1936,8 @@ class Director:
         kind = d.get("kind")
         if kind == "roll":  # rare and worth a word: it goes before the routine talk (18 of 27 rolls were not said, 2026-12-26)
             self.say("stuntroll", 12, [Step("self", "stuntroll")], prio=P_IMPORTANT, age=12, interrupt=True, label="suspect stunt: roll")
+        elif kind == "spin" and now() < self.spikes_spin_until:
+            pass  # the spike strip's spin: the units have said it
         elif kind in ("jump", "spin"):
             self.say("stunt" + kind, 12, [Step("self", "stunt" + kind)], prio=P_EVENT, age=10, label="suspect stunt: " + kind)
 
@@ -2085,6 +2093,31 @@ class Director:
         """The game has rolled for the next roadblock and will build it in a few seconds (or not): the unit asks for one now, and
         dispatch approves or denies it by what the game is about to do."""
         self._roadblock_exchange(word == "approved")
+        self.spikes_planned = False
+
+    # -- spike strips (the Felony Rework lays one at some of the roadblocks from felony level 4 up)
+    def on_spikes_planned(self):
+        """Said just before "roadblock outlook approved": the roadblock that is coming has a strip."""
+        self.spikes_planned = True
+
+    def on_spikes_laid(self, side):
+        self.rb_spikes = side
+
+    def on_spikes_hit(self):
+        """He drove over the strip and spins: the helicopter sees his tyres go, a unit sees him spin out."""
+        self.spikes_spin_until = now() + 8
+        self._spikes_result([Step("air", "ptspikestriphit")] if self.heli is not None and self.heli["arrived"] else [], "stuntspin", (), "spikes hit")
+
+    def on_spikes_missed(self):
+        self._spikes_result([], "roadblockmissed", ("=spikes",), "spikes missed")
+
+    def _spikes_result(self, first: list, action: str, tags: tuple, label: str) -> None:
+        self.rb_spikes, self.rb_resolved = "", True  # this is the result of the roadblock too
+        if not (self.in_pursuit and self.begun):
+            return
+        self.chatter.cancel_labels((*self.ROADBLOCK_BEFORE, "roadblock missed"), stop_now=True)
+        who = random.choice(["self", "dispatch"]) if action == "roadblockmissed" else "self"
+        self.say("rbresult", 0, [*first, Step(who, action, tags=tags)], prio=P_HIT, age=6, interrupt=True, label=label)
 
     def _insist(self, tag: str, steps: list) -> None:
         """After a refusal the unit that asked insists ("I need that roadblock started ASAP"): now and then; Cross always."""
@@ -2101,6 +2134,8 @@ class Director:
         answer = "dispatchacknowledgerequest" if outcome else "dispatchdenyrequest"
         # the request is a roadblock line of a unit, or a request for one from the unit's help-request lines
         asking = Step("self", "requestbackup", tags=("=roadblock",)) if random.random() < 0.4 else Step("self", "roadblockdeployed", tags=("=request",))
+        if self.spikes_planned:
+            asking = Step("self", "requestbackup", tags=("=spikes", "roadblock")) if random.random() < 0.5 else Step("self", "roadblockdeployed", tags=("=spikes", "=request"))
         steps = [asking, Step("dispatch", answer)]
         if not outcome:  # Cross, when he is in the chase, answers the refusal himself
             self._insist("roadblock", steps)
@@ -2109,11 +2144,11 @@ class Director:
             self._expect("roadblock")
 
     def on_roadblock_layout(self):
-        self.rb_none = False
+        self.rb_none, self.rb_spikes = False, ""
         self.rb_gap = "left"  # both right cars: the opening is on the left
 
     def on_roadblock_layout_all(self):
-        self.rb_none = False
+        self.rb_none, self.rb_spikes = False, ""
         self.rb_gap = "middle"
 
     def on_roadblock_none(self):
@@ -2143,6 +2178,8 @@ class Director:
         tags = (self.rb_gap,) if self.rb_gap else ()
         if random.random() < 0.5:  # (the units that chase say he is approaching it)
             tags = ("approach",)
+        if self.rb_spikes:  # where the strip is matters more than where the gap is
+            tags = ("=spikes", self.rb_spikes, "approach")
         self.rb_gap = ""
         self.say("roadblock", 20, [Step(random.choice(["self", "dispatch"]), "roadblockdeployed", tags=tags)], prio=P_HIT, age=8, label="roadblock ahead")
 
@@ -2154,7 +2191,7 @@ class Director:
             self._roadblock_result(now() - self.cop_hit_t <= 2.5)
 
     def _roadblock_result(self, hit: bool) -> None:
-        if self.rb_resolved:
+        if self.rb_resolved or (self.rb_spikes and not hit):  # (a strip that is still out says itself whether he missed it)
             return
         self.rb_resolved = True
         self.rb_cars.clear()  # (a car's id is its address: a stale one could be a new car's)

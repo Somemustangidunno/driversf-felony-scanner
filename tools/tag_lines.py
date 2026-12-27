@@ -26,7 +26,7 @@ RULES = {
         "request": (r"request|\b(get|got|start|started|going|put|set|need|send|call|run|let's get)\b.{0,25}(\b10-?73\b|\b1073\b|road ?block|\bblock\b)|\b(1073|10-?73)\b.{0,15}(started|going|please|asap)|set (one )?up", r"ready|any second|on top of|standing by|in place|deployed|we got (your|you)|\bclosing\b"),  # (the words of a request, the words of a report that one is up: not a request)
         "left": r"\bleft\b",
         "right": r"\bright\b",
-        "middle": r"\bmiddle\b|\bcenter\b|\bcentre\b|\bcenter\b|\bgap\b",
+        "middle": r"\bmiddle\b|\bcenter\b|\bcentre\b|\bcentral\b|\bgap\b",
     },
     "enemycrashed": {
         "bumper": r"bumper",
@@ -123,6 +123,12 @@ AIR = (r"\bair (support|unit|one|two|cover|five|three)\b|\bfast air\b|\b(chopper
        r"|\boverwatch\b|\baerial\b|\beye in the sky\b")
 
 
+# Lines that name a spike strip ("10-67"), in any folder: said only when the roadblock has one. Not when dispatch has none to send.
+SPIKES = r"\bspike|\b10-?67\b|\bspicers\b|\bspyco\b"
+SPIKES_LATER = r"no spikes|working on (a|the) spike|extra 10-?67|with spikes at this time|difficulty"
+SPIKES_ASKED = r"\b(get|need|request|throw|drop|lay|deployed?|give|set|gonna|start(ed)?)\b"
+
+
 # Tags by copspeech number (the hand-made map of what each numbered file is: docs/copspeech-crossref.txt). Used for the numbered files of a folder;
 # an unnumbered (temp) file falls back to the transcript rules. A tagged line is said only when a situation asks for its tag.
 def _r(*spans):
@@ -136,9 +142,10 @@ RANGE_RULES = {
     },
     "losing": {"evading": _r((11194, 11272))},  # "he is evading at high speed": not about losing him
     "losingupdate": {"trafficstop": _r((684, 723))},  # a quadrant update of a traffic stop
-    "roadblockdeployed": {"approach": _r((9253, 9313), (9430, 9449))},  # "the suspect is approaching the roadblock": said by the chasers / the roadblock units
+    # dispatch's 335 to 387 are the spike strips, by the side the strip is on (half of them the recogniser did not hear: "Spyco on the right")
+    "roadblockdeployed": {"approach": _r((9253, 9313), (9430, 9449)), "spikes": _r((335, 387)), "left": _r((335, 353)), "middle": _r((354, 370)), "right": _r((371, 387))},  # "the suspect is approaching the roadblock": said by the chasers / the roadblock units
     "aggressive": {
-        # the game has no spike strips or smoke, and no mobile block, vehicle box, chicane or rolling roadblock
+        # the game has no smoke, and no mobile block, vehicle box, chicane or rolling roadblock
         "spikes": _r((6351, 6359), (6651, 6666), (6713, 6728), (6769, 6784), (9742, 9757), (9814, 9829), (9886, 9901)),
         "rollblock": _r((6328, 6335), (6611, 6634), (6675, 6698), (6737, 6760), (6797, 6832), (9694, 9701), (9766, 9773), (9838, 9843)),
     },
@@ -195,10 +202,16 @@ def main() -> None:
         voice, action, name = (row["f"].split("/") + ["", "", ""])[:3]
         rules = {} if (voice, action) in FILE_RULES and action not in BOTH else RULES.get(action, {})  # (a voice whose files are told apart by name is not read twice)
         ranged = range_tags(action, name) if action in RANGE_RULES else None
-        found = [] if (ranged is not None and action in AUTHORITATIVE) else [t for t, rx in rules.items() if matches(rx, row.get("t", ""))]
+        found = [] if ranged and (action in AUTHORITATIVE or "left" in ranged or "middle" in ranged or "right" in ranged) else [t for t, rx in rules.items() if matches(rx, row.get("t", ""))]
         found += ranged or []
         found += [t for t, rx in FILE_RULES.get((voice, action), {}).items() if re.search(rx, name)]
         found += [t for t in EXTRA_TAGS.get(row["f"], ()) if t not in found]
+        if re.search(SPIKES, row.get("t", ""), re.I):
+            found += [t for t in ("spikes",) if t not in found]
+            if re.search(SPIKES_LATER, row.get("t", ""), re.I):
+                found.append("multi")
+            elif action == "roadblockdeployed" and voice != "dispatch" and "approach" not in found and re.search(SPIKES_ASKED, row.get("t", ""), re.I):
+                found += [t for t in ("request",) if t not in found]
         if voice != "air" and re.search(AIR, row.get("t", ""), re.I):
             found.append("air")
         if action in MULTI_ACTIONS and re.search(MULTI, row.get("t", ""), re.I):
