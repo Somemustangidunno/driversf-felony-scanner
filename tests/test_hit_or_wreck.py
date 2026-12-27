@@ -29,7 +29,7 @@ def run(wreck_in=None, label=None):
     d.in_pursuit = d.begun = True
     d.started_at = sc.now() - 100
 
-    def play(clip, abort=None):
+    def play(clip, abort=None, limit=0.0):
         played.append(clip.stem)
         if len(played) - 1 == wreck_in:
             d.on_cop_wrecked("989", "AB")

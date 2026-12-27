@@ -376,11 +376,11 @@ class Audio:
         snd.set_volume(self.cfg["chatter_volume"] * 0.7)
         self.fx.play(snd)
 
-    def play_voice(self, path: Path, abort=None) -> bool:
-        """Play one chatter clip and wait for it to finish; False when `abort()` cut it short."""
+    def play_voice(self, path: Path, abort=None, limit: float = 0.0) -> bool:
+        """Play one chatter clip (its first `limit` seconds, 0 = all of it) and wait for it to finish; False when `abort()` cut it short."""
         say_log("   >>", "/".join(path.parts[-3:]))
         if DRY:
-            end = now() + 1.6
+            end = now() + (limit or 1.6)
             while now() < end:
                 if abort and abort():
                     return False
@@ -392,7 +392,7 @@ class Audio:
             say_log("cannot play", path, e)
             return True
         snd.set_volume(self.cfg["chatter_volume"])
-        self.voice.play(snd)
+        self.voice.play(snd, maxtime=int(limit * 1000))
         while self.voice.get_busy():
             if abort and abort():
                 self.voice.stop()
@@ -1190,6 +1190,8 @@ class Chatter:
                 cur["abort"] = True  # (what the unit was saying, a bullhorn too, and anybody asking whether units are all right: nobody is, now)
 
     HIT_LINES = ("cop rammed by the suspect", "traffic stop (rammed)")
+    HIT_STATIC = 0.35  # s of the static before those lines (whole, 0.9 on average and up to 1.3, the unit answered late); the game reports a
+    # wreck about 0.1 s after the hit, so there is still time to say the unit-down line instead
 
     def hit_was_wreck(self, unit: str) -> bool:
         """A unit is down while the static before its "he hit me" line is still on the air: the line that follows is the unit-down one
@@ -1403,7 +1405,8 @@ class Chatter:
                     if isinstance(clip, tuple):  # the static under the line: started, not waited for
                         self.audio.play_fx(clip[1])
                         continue
-                    played = self.audio.play_voice(clip, lambda: best["abort"] or best["gen"] != self.generation)
+                    limit = self.HIT_STATIC if best["in_static"] else 0.0
+                    played = self.audio.play_voice(clip, lambda: best["abort"] or best["gen"] != self.generation, limit)
                     if self.said_log is not None:
                         self.said_log.said(self.heat, best["label"], step.action, voice, clip, not played)
                     if not played:
@@ -2108,11 +2111,11 @@ class Director:
         """He drove over the strip and spins: a unit or the helicopter calls the hit, and now and then another one sees him spin out."""
         self.spikes_spin_until = now() + 8
         up = self.heli is not None and self.heli["arrived"]
-        first = [Step("air" if up and random.random() < 0.4 else "self", "ptspikestriphit")]
+        first = [Step("air" if up and random.random() < 0.4 else "self", "ptspikestriphit", "static", under=True)]
         if random.random() < 0.5:
             self._spikes_result(first, "stuntspin", (), "spikes hit", "other")
         else:
-            self._spikes_result([], "ptspikestriphit", (), "spikes hit", first[0].voice)
+            self._spikes_result(first, None, (), "spikes hit")
 
     def on_spikes_missed(self):
         self._spikes_result([], "roadblockmissed", ("=spikes",), "spikes missed")
@@ -2124,17 +2127,18 @@ class Director:
         key = car_key(model, car)
         if result == "hit":
             self.spikes_spin_until = now() + 5
-            self.say("emp", 0, [Step("self", "stuntspin", model=key)], prio=P_HIT, age=5, label="EMP hit")
+            self.say("emp", 0, [Step("self", "stuntspin", "static", model=key, under=True)], prio=P_HIT, age=5, interrupt=True,
+                     label="EMP hit")
         else:
             self.say("emp", 0, [Step("self", "ptempmissed", model=key)], prio=P_HIT, age=5, label="EMP missed")
 
-    def _spikes_result(self, first: list, action: str, tags: tuple, label: str, who: str | None = None) -> None:
+    def _spikes_result(self, first: list, action: str | None, tags: tuple, label: str, who: str | None = None) -> None:
         self.rb_spikes, self.rb_resolved = "", True  # this is the result of the roadblock too
         if not (self.in_pursuit and self.begun):
             return
         self.chatter.cancel_labels((*self.ROADBLOCK_BEFORE, "roadblock missed"), stop_now=True)
         who = who or random.choice(["self", "dispatch"])
-        self.say("rbresult", 0, [*first, Step(who, action, tags=tags)], prio=P_HIT, age=6, interrupt=True, label=label)
+        self.say("rbresult", 0, [*first, *([Step(who, action, tags=tags)] if action else [])], prio=P_HIT, age=6, interrupt=True, label=label)
 
     def _insist(self, tag: str, steps: list) -> None:
         """After a refusal the unit that asked insists ("I need that roadblock started ASAP"): now and then; Cross always."""
