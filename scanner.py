@@ -203,7 +203,7 @@ def parse(line: str, garage: list) -> tuple[str, tuple] | None:
 
 
 class Library:
-    """Files of chatter_root/<profile>/<action>/, listed once. A file is not picked again until 60 others were, and the lines
+    """Files of chatter_root/<profile>/<action>/, listed once. A file is not picked again until every other that fits was, and the lines
     whose transcript matches the blacklist (the index of tools/index_lines.py) are never picked."""
 
     def __init__(self, root: str, blocked: set[str] | None = None, tags: dict[str, list[str]] | None = None):
@@ -211,7 +211,8 @@ class Library:
         self.blocked = blocked or set()
         self.tags = tags or {}  # profile/action/file -> what situations it fits (tools/tag_lines.py)
         self.cache: dict[str, list[Path]] = {}
-        self.recent: collections.deque = collections.deque(maxlen=60)
+        self.used: dict[Path, int] = {}  # file -> the number of the pick it was last in
+        self.picks = 0
 
     def files(self, profile: str, action: str) -> list[Path]:
         key = f"{profile}/{action}"
@@ -245,9 +246,11 @@ class Library:
             return None
         if not files:
             return None
-        fresh = [f for f in files if f not in self.recent] or files
-        f = random.choice(fresh)
-        self.recent.append(f)
+        never = [f for f in files if f not in self.used]
+        # all heard before: one of the longest ago (a few to choose from, so the order of a folder is not learned)
+        f = random.choice(never or sorted(files, key=self.used.get)[: max(1, len(files) // 4)])
+        self.picks += 1
+        self.used[f] = self.picks
         return f
 
     def profiles(self, prefix: str) -> list[str]:
@@ -1517,6 +1520,8 @@ class Director:
         self.joins = 0  # units that joined the pursuit
         self.losing_at = 0.0  # when "he is getting away" is due (the search has lasted)
         self.losing_said = False  # it was said: "found him again" follows when he is
+        self.found_at = 0.0  # when "found him again" was said last
+        self.struck_at = -1e9  # when a cop last went for the suspect
         self.last_copram = -1e9  # when a unit last said it hit the suspect
         self.cooldown_music_at = 0.0  # when the cooldown song is due (he has been lost long enough)
         self.followup: tuple | None = None  # (what was asked for, when a unit asks after it, the joins then): units or a roadblock that was approved
@@ -1990,7 +1995,8 @@ class Director:
         model = car_key(model, car)
         self.touch(model)
         if self.begun and not self.searching:
-            self.say("takedown", 25, [Step("self", "aggressive", model=model)], age=3, label="takedown")
+            self.struck_at = now()
+            self.say("takedown", 25, [Step("self", "aggressive", model=model, tags=("strike",))], age=3, label="takedown")
 
     def on_low_hp(self, car, model, damage):
         model = car_key(model, car)
@@ -2364,7 +2370,8 @@ class Director:
             return
         self.searching = True
         self.chatter.cancel_labels(self.FOUND_TALK)  # he is being lost again: a queued "found him" is out of date
-        self.losing_at, self.losing_said = now() + self.LOSING_DELAY, False  # (said when the search lasts: see _losing_tick)
+        delay = self.LOSING_DELAY if now() - self.found_at > self.FOUND_HOLDS else self.LOSING_DELAY_AGAIN
+        self.losing_at, self.losing_said = now() + delay, False  # (said when the search lasts: see _losing_tick)
         self.cooldown_music_at = now() + self.COOLDOWN_MUSIC_DELAY  # (the search flaps on and off: the song changes only when it lasts)
 
     def _air_tags(self) -> tuple:
@@ -2372,6 +2379,8 @@ class Director:
         return ("air",) if self.heli is not None and self.heli["arrived"] and random.random() < 0.5 else ()
 
     COOLDOWN_MUSIC_DELAY = 4.0  # s he has to be lost before the cooldown song comes
+    # found a moment ago, he has to be gone for longer: 2026-12-27 the units lost and found him five times in 26 s
+    LOSING_DELAY_AGAIN, FOUND_HOLDS = 8.0, 25.0
     LOSING_DELAY = 3.0  # s he has to be lost before a unit says so (the search flaps on and off for a second or two)
 
     def _losing_tick(self, t: float) -> None:
@@ -2395,6 +2404,7 @@ class Director:
             if self.takeover_waits:
                 self._takeover()
             if said:  # (a search that did not last was never said: nobody says he is found)
+                self.found_at = now()
                 self.say("regained", self.SEARCH_GAP, [Step("self", "foundenemy", "emergency")], prio=P_IMPORTANT, label="suspect found again")
             self.want_music("transition" if self.transition_due else "heat")
             self.transition_due = False
@@ -2717,6 +2727,14 @@ class Director:
             self.next_idle = t + random.uniform(*self.cfg["idle_chatter_seconds"])
             self._idle()
 
+    def _move_in_tags(self, t: float) -> tuple:
+        """What a unit that moves in may say: "again" only soon after one of them went for the suspect, a ram or a PIT now and then."""
+        if t - self.struck_at < self.AGAIN_WITHIN and random.random() < 0.5:
+            return ("=again",)
+        return ("strike",) if random.random() < 0.3 else ()
+
+    AGAIN_WITHIN = 45.0  # s
+
     def _ambient(self) -> None:
         """Talk that fits the moment, every few seconds of a pursuit: what the cops would say about how it is going. Replies
         are chains (a prompt and its answer); nothing answers by itself."""
@@ -2728,8 +2746,9 @@ class Director:
         if near:
             pool += [
                 (3, "amb_close", 30, [Step("self", "closetoenemy" if st["chasers"] >= 2 else "bullhorn/closetoenemy", model=st.get("near"))], "cop close to the suspect"),
-                (3, "amb_aggr", 40, [Step("self", "aggressive"), Step("other", "acknowledgegeneral")], "cops move in"),
-                (2, "amb_pass", 40, [Step("self", "passive"), Step("other", "acknowledgegeneral")], "cops hold back"),
+                (3, "amb_aggr", 40, [Step("self", "aggressive", tags=self._move_in_tags(t)), Step("other", "acknowledgegeneral")], "cops move in"),
+                (2, "amb_pass", 40, [Step("self", "aggressive", tags=("=fallback",)) if random.random() < 0.35 else Step("self", "passive"),
+                                     Step("other", "acknowledgegeneral")], "cops hold back"),
             ]
         if far:
             if self.backup_asked is None:

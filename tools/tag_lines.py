@@ -43,6 +43,7 @@ RULES = {
         "truck": r"\bsemi\b|\brig\b|1042 with",
         "minor": r"minor|scratch|no major",
         "major": r"heavily|major damage|hurting real|seriously|taking damage|taking major|cracked|one more hit",
+        "station": r"gas station",  # (nothing of the game's)
         "crash": r"crashed|\bm\.?v\.?a|\bmba|took himself out|he's done|\bdone\b",
     },
     "rammed": {
@@ -57,6 +58,7 @@ RULES = {
     "requestbackup": {
         "roadblock": r"\bblock\b|\broad ?block|\brule block|\b10-?73\b|\b1073\b",
         "spikes": r"spike|1067|\bspac\b|strap|strip",
+        "rhino": r"\b10[-.]?44\b|rhino",
         "status": r"\bstatus\b|\bupdate\b|what'?s (the|a) hold ?up|\bwhere'?s my\b|\bsit-?rap\b|\bc-?rep\b|what'?s the (lay|word|story)|\bhow long\b|\bany word\b|check out on",
     },
     # a unit that insists after a refusal: it wants units ("cover", "backup") or the roadblock (Cross's files are told apart by name below)
@@ -64,6 +66,15 @@ RULES = {
         "roadblock": r"\bblock\b|road ?block|low block|1073",
         "backup": (r"cover|units?|backup|reinforce", r"block|1073"),
     },
+    # a unit goes in (the user's list of ten codes: 10-39 PIT, 10-45 ram, 10-63 offset, 10-65 box, 10-75 rolling roadblock, 10-82 chicane)
+    "aggressive": {
+        "rollblock": r"\b10[-.]?(75|65|82)\b|\brolling (road ?)?block|\bbox(ed|ing)?\b|\bchicane",  # the game's cops have none of these: never asked for
+        "fallback": (r"\b(fall|drop|hang) back\b|\bback off\b|\bhold (your |the )?positions?\b|\bhold on that\b|give (yourself|yourselves|me) (some )?room",
+                     r"(not|don'?t|never) (fall|drop|hang|back)|\bmine\b|nail|\bspin|contact|\bram\b|disable|we're coming"),
+        "again": (r"\b(go|going|do|doing|try|trying)\b.{0,15}\bagain\b|\bsame thing\b|\bagain on my\b|\breset and go\b|\bright back on\b|\bget back on\b", r"say again|repeat"),
+        "strike": r"\b10[-.]?(39|45)\b|\bpit\b|\bram\b|\b(spin|bump|nail)\b|\bdisable\b|take (him|them|this guy) out|gonna hit",
+    },
+    "backupontheway": {"rhino": r"\b10[-.]?(44|34)|rhino|zulu"},
     "roadblockhit": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
     "roadblockmissed": {"spikes": r"spike|1067|\bstrip", "left": r"\bleft\b", "right": r"\bright\b", "middle": r"\bmiddle\b|\bcenter\b"},
 }
@@ -189,9 +200,23 @@ def matches(rx, text: str) -> bool:
     return bool(re.search(rx, text, re.I))
 
 
+def transcripts(folder: Path) -> dict[str, str]:
+    """The transcripts written down by ear (research/*-transcript-user.txt, "uvsub.<game>.<voice>.<action>.<file>=<words>" a line): they
+    stand in for the recogniser's, which hears "tail him" as "tell them"."""
+    out = {}
+    for path in sorted(folder.glob("*-transcript-user.txt")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            key, _, words = line.strip().partition("=")
+            parts = key.split(".")
+            if words and len(parts) >= 5:
+                out[f"{parts[2]}/{parts[3]}/{'.'.join(parts[4:])}.mp3"] = words
+    return out
+
+
 def main() -> None:
     index = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "lines_index.jsonl"
     out = HERE / "lines_tags.json"
+    by_hand = transcripts(HERE / "research")
     tags: dict[str, list[str]] = {}
     counts: dict[str, int] = {}
     for line in index.read_text(encoding="utf-8").splitlines():
@@ -200,6 +225,7 @@ def main() -> None:
         except ValueError:
             continue
         voice, action, name = (row["f"].split("/") + ["", "", ""])[:3]
+        row["t"] = by_hand.get(row["f"], row.get("t", ""))
         rules = {} if (voice, action) in FILE_RULES and action not in BOTH else RULES.get(action, {})  # (a voice whose files are told apart by name is not read twice)
         ranged = range_tags(action, name) if action in RANGE_RULES else None
         found = [] if ranged and (action in AUTHORITATIVE or "left" in ranged or "middle" in ranged or "right" in ranged) else [t for t, rx in rules.items() if matches(rx, row.get("t", ""))]
