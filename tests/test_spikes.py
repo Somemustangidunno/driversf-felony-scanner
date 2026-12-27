@@ -55,10 +55,25 @@ assert said == []
 d.on_spikes_hit()
 d.on_stunt({"kind": "spin"})
 d.on_roadblock_passed()
-assert [x[0] for x in said] == ["spikes hit"] and [s[1] for s in said[0][1]] == ["stuntspin"], said
+assert [x[0] for x in said] == ["spikes hit"] and said[0][1][0][:2] == ("self", "ptspikestriphit"), said
 d.heli = {"arrived": True}
-d.on_spikes_hit()
-assert [s[:2] for s in said[1][1]] == [("air", "ptspikestriphit"), ("self", "stuntspin")], said
+heard = set()
+for _ in range(80):
+    said.clear()
+    d.on_spikes_hit()
+    heard.add(tuple(s[:2] for s in said[0][1]))
+assert heard == {(("air", "ptspikestriphit"),), (("self", "ptspikestriphit"),), (("air", "ptspikestriphit"), ("other", "stuntspin")),
+                 (("self", "ptspikestriphit"), ("other", "stuntspin"))}, heard
+
+# an EMP: the unit that fired speaks of its miss; after a hit the spin is not said twice
+d, said = director()
+for rx, name in sc.PATTERNS:
+    if (m := rx.search("[Scanner] emp missed id=34C3 model=912")):
+        assert name == "emp"
+        d.on_emp(*m.groups())
+d.on_emp("hit", "34C3", "912")
+d.on_stunt({"kind": "spin"})
+assert [(x[0], x[1][0][1]) for x in said] == [("EMP missed", "ptempmissed"), ("EMP hit", "stuntspin")], said
 
 d, said = director()
 d.on_roadblock_layout()

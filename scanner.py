@@ -54,7 +54,7 @@ ACTIONS = (
     "donotdisengage enemycrashed foundenemy heat2 heat3 heat4 heat5 heat5acknowledge heat5argue heat5reassure heat6 hittraffic "
     "identify idletalk losing losingupdate lost lostacknowledge multipleunitsdown onscene passive pursuitstartacknowledge "
     "pursuitstartranaway pursuitstartwanted fine bullhorn/arrest bullhorn/closetoenemy bustevaded callrequestdescription dispatchcallunknowndescription pursuitstartacknowledgehigh pursuitstartacknowledgemed backuponscene denyrequest denybackupacknowledge stuntjump stuntroll stuntspin dispatchjammerend denybackup quadrant rammed rammedenemy requestbackup requestdisengage requestsitrep responding "
-    "rhinohit roadblockdeployed roadblockhit roadblockmissed sitrep trafficstoprammed trafficstopspeeding unitrequest wreck"
+    "ptspikestriphit ptempmissed rhinohit roadblockdeployed roadblockhit roadblockmissed sitrep trafficstoprammed trafficstopspeeding unitrequest wreck"
 ).split()
 
 # Lines that lead into a place name get a random one from dispatch/d_location after them (there is no way to name the real
@@ -148,6 +148,7 @@ PATTERNS = [
     (re.compile(r"\[Scanner\] spikes laid side=(left|middle)"), "spikes_laid"),
     (re.compile(r"\[Scanner\] spikes hit"), "spikes_hit"),
     (re.compile(r"\[Scanner\] spikes missed"), "spikes_missed"),
+    (re.compile(r"\[Scanner\] emp (hit|missed) id=(\S+) model=(\d+)"), "emp"),
     (re.compile(r"TRIED TO SPAWN ROADBLOCK"), "roadblock_try"),
     (re.compile(r"TRIED SPAWNING BOTH RIGHT CARS"), "roadblock_layout"),
     (re.compile(r"TRIED SPAWNING ALL CARS"), "roadblock_layout_all"),
@@ -2104,19 +2105,35 @@ class Director:
         self.rb_spikes = side
 
     def on_spikes_hit(self):
-        """He drove over the strip and spins: the helicopter sees his tyres go, a unit sees him spin out."""
+        """He drove over the strip and spins: a unit or the helicopter calls the hit, and now and then another one sees him spin out."""
         self.spikes_spin_until = now() + 8
-        self._spikes_result([Step("air", "ptspikestriphit")] if self.heli is not None and self.heli["arrived"] else [], "stuntspin", (), "spikes hit")
+        up = self.heli is not None and self.heli["arrived"]
+        first = [Step("air" if up and random.random() < 0.4 else "self", "ptspikestriphit")]
+        if random.random() < 0.5:
+            self._spikes_result(first, "stuntspin", (), "spikes hit", "other")
+        else:
+            self._spikes_result([], "ptspikestriphit", (), "spikes hit", first[0].voice)
 
     def on_spikes_missed(self):
         self._spikes_result([], "roadblockmissed", ("=spikes",), "spikes missed")
 
-    def _spikes_result(self, first: list, action: str, tags: tuple, label: str) -> None:
+    def on_emp(self, result, car, model):
+        """A unit's EMP on the suspect: the unit that fired tells of a miss; a hit has no recordings, a unit sees him lose control."""
+        if not (self.in_pursuit and self.begun):
+            return
+        key = car_key(model, car)
+        if result == "hit":
+            self.spikes_spin_until = now() + 5
+            self.say("emp", 0, [Step("self", "stuntspin", model=key)], prio=P_HIT, age=5, label="EMP hit")
+        else:
+            self.say("emp", 0, [Step("self", "ptempmissed", model=key)], prio=P_HIT, age=5, label="EMP missed")
+
+    def _spikes_result(self, first: list, action: str, tags: tuple, label: str, who: str | None = None) -> None:
         self.rb_spikes, self.rb_resolved = "", True  # this is the result of the roadblock too
         if not (self.in_pursuit and self.begun):
             return
         self.chatter.cancel_labels((*self.ROADBLOCK_BEFORE, "roadblock missed"), stop_now=True)
-        who = random.choice(["self", "dispatch"]) if action == "roadblockmissed" else "self"
+        who = who or random.choice(["self", "dispatch"])
         self.say("rbresult", 0, [*first, Step(who, action, tags=tags)], prio=P_HIT, age=6, interrupt=True, label=label)
 
     def _insist(self, tag: str, steps: list) -> None:
