@@ -66,9 +66,9 @@ RULES = {
         "roadblock": r"\bblock\b|road ?block|low block|1073",
         "backup": (r"cover|units?|backup|reinforce", r"block|1073"),
     },
-    # a unit goes in (the user's list of ten codes: 10-39 PIT, 10-45 ram, 10-63 offset, 10-65 box, 10-75 rolling roadblock, 10-82 chicane)
+    # a unit goes in (the user's list of ten codes: 10-39 PIT, 10-45 ram). Rolling roadblocks (10-75), vehicle boxes (10-65) and chicanes (10-82) are
+    # called for though the game's cops do none: the user wants them (2026-12-27), so they are not tagged
     "aggressive": {
-        "rollblock": r"\b10[-.]?(75|65|82)\b|\brolling (road ?)?block|\bbox(ed|ing)?\b|\bchicane",  # the game's cops have none of these: never asked for
         "fallback": (r"\b(fall|drop|hang) back\b|\bback off\b|\bhold (your |the )?positions?\b|\bhold on that\b|give (yourself|yourselves|me) (some )?room",
                      r"(not|don'?t|never) (fall|drop|hang|back)|\bmine\b|nail|\bspin|contact|\bram\b|disable|we're coming"),
         "again": (r"\b(go|going|do|doing|try|trying)\b.{0,15}\bagain\b|\bsame thing\b|\bagain on my\b|\breset and go\b|\bright back on\b|\bget back on\b", r"say again|repeat"),
@@ -156,9 +156,8 @@ RANGE_RULES = {
     # dispatch's 335 to 387 are the spike strips, by the side the strip is on (half of them the recogniser did not hear: "Spyco on the right")
     "roadblockdeployed": {"approach": _r((9253, 9313), (9430, 9449)), "spikes": _r((335, 387)), "left": _r((335, 353)), "middle": _r((354, 370)), "right": _r((371, 387))},  # "the suspect is approaching the roadblock": said by the chasers / the roadblock units
     "aggressive": {
-        # the game has no smoke, and no mobile block, vehicle box, chicane or rolling roadblock
+        # the game has no smoke
         "spikes": _r((6351, 6359), (6651, 6666), (6713, 6728), (6769, 6784), (9742, 9757), (9814, 9829), (9886, 9901)),
-        "rollblock": _r((6328, 6335), (6611, 6634), (6675, 6698), (6737, 6760), (6797, 6832), (9694, 9701), (9766, 9773), (9838, 9843)),
     },
     "requestbackup": {"rhino": _r((2717, 2724), (2749, 2756), (2781, 2788), (2825, 2836), (2845, 2852), (2869, 2876), (2893, 2900), (2921, 2932))},
     "enemycrashed": {"idiot": _r((3497, 3500), (3535, 3538), (3573, 3576), (3607, 3610), (3628, 3629), (3662, 3665), (3698, 3701), (3744, 3749))},
@@ -244,7 +243,7 @@ def main() -> None:
             found.append("multi")
         if "status" in found:  # a chase-up of an earlier request: of a roadblock, of the helicopter, of units
             kind = "roadblock" if "roadblock" in found else "air" if "air" in found else "units"
-            found = [t for t in found if t not in ("status", "roadblock", "air")] + ["status_" + kind]
+            found = [t for t in found if t not in ("status", "roadblock", "air", "rhino")] + ["status_" + kind]
         if found:
             tags[row["f"]] = found
             for t in found:

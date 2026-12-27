@@ -2734,6 +2734,7 @@ class Director:
         return ("strike",) if random.random() < 0.3 else ()
 
     AGAIN_WITHIN = 45.0  # s
+    RHINOS_FROM = 4  # the felony level the Raptor, the heavy unit, comes from: units ask for "rhinos" (10-44) from there
 
     def _ambient(self) -> None:
         """Talk that fits the moment, every few seconds of a pursuit: what the cops would say about how it is going. Replies
@@ -2780,7 +2781,8 @@ class Director:
             # dispatch answers at once by what the game is about to do: it fills the chase up to its maximum of ten cars, so there is
             # room (the backup comes) unless the chase is full
             room = st["chasers"] < BACKUP_MAX_CHASERS
-            steps = [Step("self", "requestbackup"), Step("dispatch", "backupontheway" if room else "denybackup")]
+            rhino = ("=rhino",) if self.heat >= self.RHINOS_FROM and random.random() < 0.35 else ()
+            steps = [Step("self", "requestbackup", tags=rhino), Step("dispatch", "backupontheway", tags=rhino) if room else Step("dispatch", "denybackup")]
             if room:
                 self.backup_coming = self.joins
                 self._expect("units")

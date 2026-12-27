@@ -74,7 +74,8 @@ Parts: a hanging or lost part is told with a line of that very part (any voice t
 
 `tools/tag_lines.py` tags lines by what they say and by the ten codes in them; a tagged line is said only when the moment asks for its tag.
 
-- Never: a rolling roadblock (10-75), a vehicle box (10-65), a chicane (10-82), a request for rhinos (10-44): the game's cops do none of it.
+- Rolling roadblocks (10-75), vehicle boxes (10-65) and chicanes (10-82) are called for like any other move, though the game's cops do none (the user's wish).
+- `rhino` (10-44): asked for, and answered by dispatch, from felony level 4, where the Raptor comes.
 - `strike` (10-39, 10-45, ram, spin): the unit that rams, and now and then a unit that moves in. `again`: within 45 s of such a ram. `fallback`: when the cops hold back.
 - Found again, the suspect has to be gone for 8 s (else 3) before a unit loses him again, for 25 s.
 - A clip comes again only when every other that fits the moment was heard.

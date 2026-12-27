@@ -1,4 +1,4 @@
-"""Lines fit the moment by what their codes mean: no manoeuvre the game has not, "again" only after a first time, a ram said by the cop who rams; a
+"""Lines fit the moment by what their codes mean: "again" only after a first time, a ram said by the cop who rams; a
 suspect found a moment ago is not lost again at once; a clip comes again only when the others were heard.
 Run: python tests/test_ten_codes.py"""
 import json
@@ -17,7 +17,7 @@ def tags(action, text):
     return {t for t, rx in tl.RULES[action].items() if tl.matches(rx, text)}
 
 
-assert tags("aggressive", "Let's get around this guy and roll into a 10-75. Stand by.") == {"rollblock"}
+assert tags("aggressive", "Let's get around this guy and roll into a 10-75. Stand by.") == set()                 # called for like any move
 assert tags("aggressive", "All units fall back and tail him.") == {"fallback"}
 assert tags("aggressive", "Hold your positions, do not fall back.") == set()
 assert tags("aggressive", "Everybody hang back, this guy's all mine.") == set()
@@ -76,4 +76,12 @@ with mock.patch.object(sc.random, "random", return_value=0.4):
     assert said[0][0] == "takedown" and said[0][1][0].tags == ("strike",)
     assert d._move_in_tags(t[0] + 10) == ("=again",)
     assert d._move_in_tags(t[0] + 60) == ()
+d.chatter.cool = {}
+for heat, want in ((3, ()), (4, ("=rhino",))):                            # rhinos are asked for from level 4, and dispatch answers about them
+    d.heat, d.backup_asked, d.heli = heat, None, None
+    d.st = {"t": t[0], "nearest": 200, "speed": 10, "damage": 0, "chasers": 1}
+    said.clear()
+    with mock.patch.object(sc.random, "random", return_value=0.1), mock.patch.object(sc.random, "choices", side_effect=lambda pool, weights: [p for p in pool if p[1] == "amb_backup"][:1]):
+        d._ambient()
+    assert [s.tags for s in said[0][1]] == [want, want], said
 print("OK")
