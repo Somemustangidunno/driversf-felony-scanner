@@ -164,6 +164,7 @@ PATTERNS = [
     (re.compile(r"\[Scanner\] cutscene off"), "cutscene_off"),
     (re.compile(r"\[Scanner\] fine paid"), "fine_paid"),
     (re.compile(r"SHOULD START GETAWAY FROM (?:SPOTTING REPORTED VEHICLE|REPORTED OFFENDER CAUSING CRIMES)"), "reported_spot"),
+    (re.compile(r"\[Scanner\] crime reported level=(\d+) reason=(.*?)\s*$"), "crime_reported"),
     (re.compile(r"\[Scanner\] repair needed"), "repair_needed"),
     (re.compile(r"\[Scanner\] repaired"), "repaired"),
     (re.compile(r"\[Scanner\] repair cancelled"), "repair_cancelled"),
@@ -1065,9 +1066,9 @@ class Chatter:
             return "air"
         if model in self.cross_keys or (not self.cross_keys and car_model(model) in self.cross_models):  # Cross himself, at any level (the federal voices from level 5 are not his)
             return "cross"
-        # a federal car (from felony level 5 every car, and an interceptor, SWAT truck or Corvette at any level) has any of the usual
+        # a federal car (from felony level 5 every car, and an interceptor or SWAT truck at any level: a Corvette below 5 is Cross's, no fed) has any of the usual
         # voices, the two federal ones (fed1, fed2) FED_VOICE_SHARE of the time; the patrol cars keep the patrol voices
-        if self.feds and (self.heat >= 5 or self.kinds.get(car_model(model) or "") in ("interceptor", "swat", "corvette")):
+        if self.feds and (self.heat >= 5 or self.kinds.get(car_model(model) or "") in ("interceptor", "swat")):
             if model is None:
                 return self.fed_voice()
             if model not in self.fed_units:
@@ -1866,7 +1867,7 @@ class Director:
         """The report of a new level: dispatch (its "level" lines at 3 and 5, as the others tell of units arriving or of who
         commands), the commander, or the pursuit's own unit; sometimes another unit acknowledges."""
         tags = ("level",) if n in (3, 5) else ()
-        who = random.choices([Step("dispatch", f"heat{n}", tags=tags), Step("cross", f"heat{n}", "emergency"), Step("self", f"heat{n}", "emergency")], weights=[4, 4, 1])[0]
+        who = random.choices([Step("dispatch", f"heat{n}", tags=tags), Step("cross", f"heat{n}", "emergency"), Step("self", f"heat{n}", "emergency")], weights=[1, 1, 1])[0]  # (the units: 1 in 9 before)
         steps = [who]
         if random.random() < 0.4:
             steps.append(Step("other", f"heat{n}acknowledge" if n == 5 else "acknowledgegeneral"))
@@ -2361,6 +2362,18 @@ class Director:
             # the spotted sequence runs first, as in any chase: the intro comes when it is over (or at the first felony level)
             self.intro_at = self.spotted_until
 
+    REPORT_CALLS = {"HIT AND RUN": "dispatchcallhitandrun"}  # the crime a driver reported -> dispatch's call for it (the others: speeding)
+
+    def on_crime_reported(self, level, reason):
+        """Someone reported the player ("CRIME REPORTED: ..."): dispatch calls it out and a unit takes the call. (From here the patrols are the
+        cars of felony level `level`: crimewatch.lua.) The next free roam talk waits: another made-up call right after would confuse."""
+        if self.in_pursuit:
+            return
+        call = self.REPORT_CALLS.get(reason.strip().upper(), "dispatchcallspeeding")
+        steps = [Step("dispatch", call, "emergency"), Step("self", "callresponding"), Step("dispatch", "dispatchacknowledgerequest")]
+        self.next_idle = max(self.next_idle, now() + 60)
+        self.chatter.enqueue(steps, prio=P_IMPORTANT, max_age=20, label="crime reported")
+
     def on_repair_needed(self):
         """The game says the escape was in a damaged car (it printed this just before the escape): until the car is repaired
         the suspect is not fully lost."""
@@ -2677,6 +2690,8 @@ class Director:
                      (2, "amb_air_sitrep", 45, [Step("dispatch", "requestsitrep"), Step("air", "sitrep")], "air situation report")]
             if near:
                 pool += [(2, "amb_air_aggr", 40, [Step("air", "aggressive"), Step("other", "acknowledgegeneral")], "the helicopter goes on")]
+        if self.heat == 4 and not self.feds_here and not self.takeover_said:  # the feds take an interest before they come (level 5)
+            pool += [(2, "amb_fed_checkin", 150, [Step("fed", "damagedcheckin"), Step("self", "sitrep")], "federal check-in")]
         if t - self.started_at > 60 and self.heat >= 3:
             pool += [(1, "amb_pull", 90, [Step("self", "requestdisengage"), Step(random.choice(["other", "other", "other", "cross"]), "donotdisengage")],
                       "cop asks to drop back")]  # another unit tells him not to fall back; Cross now and then
