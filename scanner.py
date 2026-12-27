@@ -1864,7 +1864,7 @@ class Director:
         if (n >= 5 or (n >= 4 and self.feds_here)) and not self.takeover_said:
             self._takeover()
             return
-        if n in (3, 4) and (self.state_rule or not self.state_said) and not self.takeover_said and not self.cop_mode:
+        if n in (3, 4) and (self.state_rule or not (self.state_said or self.cop_mode)) and not self.takeover_said:
             self.state_rule = False
             self._state_takeover(n)
             return

@@ -11,12 +11,13 @@ import scanner as sc
 cfg = {**sc.DEFAULTS, **json.loads((Path(__file__).resolve().parent.parent / "config.json").read_text())}
 
 
-def chase(*levels, rule=False, feds=False):
+def chase(*levels, rule=False, feds=False, cop=False):
     chatter, music = mock.MagicMock(), mock.MagicMock()
     music.pending, music.state = None, "heat"
     d = sc.Director(cfg, chatter, music)
     d.in_pursuit = d.begun = True
     d.feds_here = feds
+    d.cop_mode = cop
     said = []
     d.say = lambda key, gap, steps, **k: said.append((k.get("label"), [s.action for s in steps]))
     if rule:
@@ -37,4 +38,7 @@ assert chase(4, rule=True)[0][1] == ["heat3", "heat4"]  # state units inbound, t
 assert labels(5) == ["federal takeover"] and labels(6) == ["federal takeover"]
 assert labels(4, feds=True) == ["federal takeover"]
 assert labels(5, 4) == ["federal takeover", "heat 4"]  # the feds command: no state units after them
+# as the cop: the suspect's car brings the state units or the feds; a level reached by time alone is only reported
+assert labels(3, rule=True, cop=True) == ["state units"] and labels(5, cop=True) == ["federal takeover"]
+assert labels(2, 3, 4, cop=True) == ["heat 2", "heat 3", "heat 4"]
 print("ok")
