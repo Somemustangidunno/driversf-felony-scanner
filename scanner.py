@@ -978,11 +978,12 @@ class Step:
     tone) and whether the unit gives its callsign first."""
 
     def __init__(self, voice: str, action: str, pre: str | None = None, model: str | None = None, callsign: bool = False, tags: tuple = (),
-                 under: bool = False, prefer: tuple = (), fallback_chance: float = 1.0):
+                 under: bool = False, prefer: tuple = (), fallback_chance: float = 1.0, within: float | None = None):
         self.voice, self.action, self.pre, self.model, self.callsign, self.tags = voice, action, pre, model, callsign, tags
         # prefer: tags ("=" ones, all of them) of the line this step is really for, looked for in every voice before `tags` is tried; when no voice has
         # one, the more general `tags` line plays with the chance fallback_chance (a line about a hanging bumper, else the generic "parts are coming off")
         self.prefer, self.fallback_chance = prefer, fallback_chance
+        self.within = within  # s after what it is about: later it is not said, nor what follows it
         self.under = under  # urgent: no keying chirp, the `pre` clip plays under the line instead of before it
 
 
@@ -1385,6 +1386,8 @@ class Chatter:
                     break
                 if n and best["prio"] < P_CRITICAL and now() - best["born"] > best["max_age"] + STALE_EXTRA:
                     break  # the rest of it would be said long after what it is about
+                if step.within is not None and now() - best["born"] > step.within:
+                    break
                 clips, voice = self._clips(step, spoken)
                 self.audio.warm([c[1] if isinstance(c, tuple) else c for c in clips])
                 if voice and step.voice in ("self", "other", "cross", "fed") and voice != "dispatch":
@@ -2146,15 +2149,18 @@ class Director:
     def on_spikes_laid(self, side):
         self.rb_spikes = side
 
+    # s the report may wait: the federal takeover, which nothing cuts, was being announced at the first strip he hit (2026-12-28). Over 55 of them in
+    # the log (8 to 38 s, 23 as a rule) a report is heard in 89% of the cases with 25 s, 25% with the 6 s of the other roadblock results.
+    SPIKES_AGE = 25.0
+
     def on_spikes_hit(self):
         """He drove over the strip and spins: a unit or the helicopter calls the hit, and now and then another one sees him spin out."""
         self.spikes_spin_until = now() + 8
         up = self.heli is not None and self.heli["arrived"]
         first = [Step("air" if up and random.random() < 0.4 else "self", "ptspikestriphit", "static", under=True)]
         if random.random() < 0.5:
-            self._spikes_result(first, "stuntspin", (), "spikes hit", "other")
-        else:
-            self._spikes_result(first, None, (), "spikes hit")
+            first.append(Step("other", "stuntspin", within=6.0))
+        self._spikes_result(first, None, (), "spikes hit", age=self.SPIKES_AGE)
 
     def on_spikes_missed(self):
         self._spikes_result([], "roadblockmissed", ("=spikes",), "spikes missed")
@@ -2171,13 +2177,13 @@ class Director:
         else:
             self.say("emp", 0, [Step("self", "ptempmissed", model=key)], prio=P_HIT, age=5, label="EMP missed")
 
-    def _spikes_result(self, first: list, action: str | None, tags: tuple, label: str, who: str | None = None) -> None:
+    def _spikes_result(self, first: list, action: str | None, tags: tuple, label: str, age: float = 6) -> None:
         self.rb_spikes, self.rb_resolved = "", True  # this is the result of the roadblock too
         if not (self.in_pursuit and self.begun):
             return
         self.chatter.cancel_labels((*self.ROADBLOCK_BEFORE, "roadblock missed"), stop_now=True)
-        who = who or random.choice(["self", "dispatch"])
-        self.say("rbresult", 0, [*first, *([Step(who, action, tags=tags)] if action else [])], prio=P_HIT, age=6, interrupt=True, label=label)
+        who = random.choice(["self", "dispatch"])
+        self.say("rbresult", 0, [*first, *([Step(who, action, tags=tags)] if action else [])], prio=P_HIT, age=age, interrupt=True, label=label)
 
     def _insist(self, tag: str, steps: list) -> None:
         """After a refusal the unit that asked insists ("I need that roadblock started ASAP"): now and then; Cross always."""
