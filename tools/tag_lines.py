@@ -212,12 +212,20 @@ def transcripts(folder: Path) -> dict[str, str]:
     return out
 
 
+WIPED = r"\bknock|only unit left|ground their ground units"
+ALONE = r"\bon my own\b|\ball by myself\b"
+# Never true in the game, which has one suspect: their files are listed in lines_skip.txt, which goes with the scanner (names only, no words),
+# for a player who has the recordings but no transcripts.
+SKIP = r"\bmultiple (suspect |target )?(vehicles|suspects|targets)\b|\bboth (vehicles|suspects)\b"
+
+
 def main() -> None:
     index = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "lines_index.jsonl"
     out = HERE / "lines_tags.json"
     by_hand = transcripts(HERE / "research")
     tags: dict[str, list[str]] = {}
     counts: dict[str, int] = {}
+    skip: list[str] = []
     for line in index.read_text(encoding="utf-8").splitlines():
         try:
             row = json.loads(line)
@@ -225,6 +233,8 @@ def main() -> None:
             continue
         voice, action, name = (row["f"].split("/") + ["", "", ""])[:3]
         row["t"] = by_hand.get(row["f"], row.get("t", ""))
+        if re.search(SKIP, row["t"], re.I):
+            skip.append(row["f"])
         rules = {} if (voice, action) in FILE_RULES and action not in BOTH else RULES.get(action, {})  # (a voice whose files are told apart by name is not read twice)
         ranged = range_tags(action, name) if action in RANGE_RULES else None
         found = [] if ranged and (action in AUTHORITATIVE or "left" in ranged or "middle" in ranged or "right" in ranged) else [t for t, rx in rules.items() if matches(rx, row.get("t", ""))]
@@ -241,6 +251,8 @@ def main() -> None:
             found.append("air")
         if action in MULTI_ACTIONS and re.search(MULTI, row.get("t", ""), re.I):
             found.append("multi")
+        if action == "requestbackup" and not found:  # "he knocked everyone out" after several takedowns, "I'm on my own" for one unit
+            found = ["wiped"] if re.search(WIPED, row.get("t", ""), re.I) else ["alone"] if re.search(ALONE, row.get("t", ""), re.I) else []
         if "status" in found:  # a chase-up of an earlier request: of a roadblock, of the helicopter, of units
             kind = "roadblock" if "roadblock" in found else "air" if "air" in found else "units"
             found = [t for t in found if t not in ("status", "roadblock", "air", "rhino")] + ["status_" + kind]
@@ -249,6 +261,8 @@ def main() -> None:
             for t in found:
                 counts[f"{action}:{t}"] = counts.get(f"{action}:{t}", 0) + 1
     out.write_text(json.dumps(tags, indent=0), encoding="utf-8")
+    (HERE / "lines_skip.txt").write_text("# Lines that are never played: tools/tag_lines.py, SKIP\n" + "".join(f"{f}\n" for f in sorted(skip)), encoding="utf-8", newline="\n")
+    print(len(skip), "skipped lines")
     print(len(tags), "tagged lines", dict(sorted(counts.items())))
 
 

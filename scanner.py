@@ -88,9 +88,9 @@ DEFAULTS = {
     "after_pursuit_quiet_seconds": 30,
     # lines whose transcript (tools/index_lines.py) matches one of these regular expressions are never played: the game has
     # one suspect (spike strips: tagged "spikes", said when the roadblock has a strip; talk of the helicopter is not blocked: tools/tag_lines.py tags it "air", and only the helicopter's own situations ask for it)
+    # (lines_skip.txt has the names of those files, for a player without transcripts)
     "line_blacklist": [
-        r"\bbarrel", r"\b(EMP|jammer)\b",
-        r"\bmultiple (suspect |target )?(vehicles|suspects|targets)\b", r"\bboth (vehicles|suspects)\b", r"\bknocked out\b",
+        r"\bmultiple (suspect |target )?(vehicles|suspects|targets)\b", r"\bboth (vehicles|suspects)\b",
     ],
     "lines_index": "lines_index.jsonl",
 }
@@ -273,12 +273,16 @@ def load_tags(cfg: dict, base: Path) -> dict[str, list[str]]:
 
 
 def load_blocked(cfg: dict, base: Path) -> set[str]:
-    """Keys (profile/action/file) of the indexed lines whose transcript matches the blacklist."""
+    """Keys (profile/action/file) of the lines lines_skip.txt names, and of the indexed ones whose transcript matches the blacklist."""
+    try:
+        listed = Path(__file__).with_name("lines_skip.txt").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        listed = []
+    blocked = {line.strip() for line in listed if line.strip() and line[0] != "#"}
     path = base / cfg.get("lines_index", "lines_index.jsonl")
     if not path.exists() or not cfg.get("line_blacklist"):
-        return set()
+        return blocked
     rx = re.compile("|".join(f"(?:{p})" for p in cfg["line_blacklist"]), re.I)
-    blocked = set()
     for line in path.read_text(encoding="utf-8").splitlines():
         try:
             row = json.loads(line)
@@ -1498,6 +1502,8 @@ class Director:
         self.rammed_at = -1e9  # the last time the suspect rammed a cop in the warning phase
         self.st: dict | None = None  # the last "[Scanner] state" line, as numbers
         self.wrecks: collections.deque = collections.deque(maxlen=4)
+        self.downs: list[float] = []  # when units went down lately
+        self.wiped_due = 0.0  # when the last unit says that he is the last
         self.stopped_since: float | None = None
         self.stop_said = False
         self.near_since: float | None = None
@@ -2018,9 +2024,11 @@ class Director:
         self.wrecks.append(t)
         self.wrecked_at[model] = t
         if len([w for w in self.wrecks if t - w < 25]) < 2 and self.chatter.hit_was_wreck(model):
+            self._count_down(model, t)
             self.last_burst["wreck"] = t  # (his hit line was still in its static: it goes on as the wreck line)
             self.forget(model)
             return
+        self._count_down(model, t)
         self.chatter.cancel_unit(model)  # what it was going to say about being hit is out of date
         if self._burst_ok("wreck"):
             if len([w for w in self.wrecks if t - w < 25]) >= 2:
@@ -2032,6 +2040,26 @@ class Director:
                 self.say("wreck", 60, [Step("self", "wreck", "static", model=model, under=True)], prio=P_CRITICAL, age=25, label="unit down",
                          interrupt=True, unit=model)
         self.forget(model)
+
+    WIPED_DOWNS, WIPED_WITHIN, WIPED_WAIT = 2, 60.0, 8.0  # so many units down within so many s and one or none left: s until he says so
+
+    def _count_down(self, model, t: float) -> None:
+        """A unit is down; when that leaves one or none, the one that is left (or the helicopter) says so once the reports are over."""
+        self.downs = [d for d in self.downs if t - d < self.WIPED_WITHIN] + [t]
+        if len(self.downs) >= self.WIPED_DOWNS and len([m for m in self.chatter.active if m != model]) <= 1 and not self.cop_mode:
+            self.wiped_due = t + self.WIPED_WAIT
+
+    def _wiped_tick(self, t: float) -> None:
+        self.wiped_due = 0.0
+        units, air = list(self.chatter.active), self.heli is not None and self.heli["arrived"]
+        if not self.in_pursuit or not self.begun or self.searching or len(units) > 1 or not (units or air):
+            return  # others have come, or nobody is left to say it
+        who = Step("air", "requestbackup", tags=("=wiped",)) if air and (not units or random.random() < 0.5) else \
+            Step("self", "requestbackup", model=units[0], tags=("=wiped",))
+        self.say("wiped", 60, [who], prio=P_IMPORTANT, age=15, label="everyone else is down: backup requested")
+        self.downs.clear()
+        if self.backup_asked is None:
+            self.backup_asked = (t, self.joins)  # (dispatch answers by what the game does)
 
     def on_dismissed(self, model, car=None):
         model = car_key(model, car)
@@ -2679,6 +2707,8 @@ class Director:
             self.chatter.set_hold(False)
         elif self.chatter.hold and not self.in_cutscene and t >= self.spotted_until:
             self._update_hold()
+        if self.wiped_due and t >= self.wiped_due:
+            self._wiped_tick(t)
         if self.loose_wait:
             self._loose_tick(t)
         if self.cross_due:
@@ -2758,7 +2788,7 @@ class Director:
             ]
         if far:
             if self.backup_asked is None:
-                pool += [(3, "amb_backup", 45, [Step("self", "requestbackup")], "backup requested")]
+                pool += [(3, "amb_backup", 45, [Step("self", "requestbackup", tags=("alone",) if len(self.chatter.active) == 1 else ())], "backup requested")]
         if st["speed"] > 40 or st["damage"] > 0.4:
             pool += [(3, "amb_sitrep", 45, [Step("dispatch", "requestsitrep"), Step("self", "sitrep")], "situation report")]
         if self.heat >= 3 and t - self.started_at > 45 and self.jam_end_said and random.random() < 0.04 and self.chatter.cool.get("jam", 0) <= t:

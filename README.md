@@ -71,7 +71,7 @@ Every event and every clip it plays goes to `scanner.log`.
 | `ambient_cooldown_scale` | how soon the same kind of line may come back (1: the defaults, lower: sooner) |
 | `idle_chatter_seconds`, `dispatch_idle_seconds` | free roam (only while you drive in the world) |
 | `after_pursuit_quiet_seconds` | no free-roam talk for this long after a pursuit |
-| `line_blacklist`, `lines_index` | regular expressions; a line whose transcript (built with `python tools/index_lines.py`, needs faster-whisper, kept on your machine) matches is never played: the game has no air support, spike strips or second suspect |
+| `line_blacklist`, `lines_index` | regular expressions; a line whose transcript (built with `python tools/index_lines.py`, needs faster-whisper, kept on your machine) matches is never played: the game has one suspect. `lines_skip.txt` names those files already, so no transcripts are needed for them |
 | `garage_patterns` | regular expressions of a log line that means "entered a garage" (plays the escaped song); none known yet |
 
 ## The log lines read:
